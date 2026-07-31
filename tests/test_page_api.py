@@ -35,6 +35,36 @@ class FakePageService:
     lock_reason = ""
 
 
+async def insert_legacy_challenge(
+    database: GiftDatabase,
+    *,
+    site_key: str,
+    newapi_user_id: int,
+    group_id: str,
+    qq_id: str,
+    code: str,
+    created_at: int,
+    expires_at: int,
+) -> None:
+    await database.connection.execute(
+        """
+        INSERT INTO challenges(
+            site_key, newapi_user_id, platform_id, group_id, qq_id,
+            code, created_at, expires_at
+        ) VALUES (?, ?, 'adapter', ?, ?, ?, ?, ?)
+        """,
+        (
+            site_key,
+            newapi_user_id,
+            group_id,
+            qq_id,
+            code,
+            created_at,
+            expires_at,
+        ),
+    )
+
+
 async def seed_dashboard(database: GiftDatabase, tmp_path: Path) -> None:
     base = int(time.time())
     await database.initialize_site(
@@ -68,16 +98,6 @@ async def seed_dashboard(database: GiftDatabase, tmp_path: Path) -> None:
         joined_at=base - 20_000,
         eligible_until=base - 1_500,
     )
-    await database.get_or_create_challenge(
-        site_key="site",
-        newapi_user_id=4,
-        platform_id="adapter",
-        group_id="10001",
-        qq_id="20001",
-        code="NAG-ABC234",
-        created_at=base - 1_900,
-        expires_at=base + 3_000,
-    )
     granted = await database.reserve_redemption(
         site_key="site",
         newapi_user_id=4,
@@ -92,16 +112,6 @@ async def seed_dashboard(database: GiftDatabase, tmp_path: Path) -> None:
     await database.mark_granted(
         granted.redemption_id,
         resolved_at=base - 1_799,
-    )
-    await database.get_or_create_challenge(
-        site_key="site",
-        newapi_user_id=5,
-        platform_id="adapter",
-        group_id="10002",
-        qq_id="20002",
-        code="NAG-GHJ678",
-        created_at=base - 1_750,
-        expires_at=base - 1_000,
     )
     uncertain = await database.reserve_redemption(
         site_key="site",
@@ -119,10 +129,10 @@ async def seed_dashboard(database: GiftDatabase, tmp_path: Path) -> None:
         message="Bearer admin-pat NAG-ABC234",
         updated_at=base - 1_699,
     )
-    await database.get_or_create_challenge(
+    await insert_legacy_challenge(
+        database,
         site_key="site",
         newapi_user_id=6,
-        platform_id="adapter",
         group_id="10001",
         qq_id="20003",
         code="NAG-DEF567",
@@ -212,6 +222,7 @@ async def test_dashboard_overview_contains_complete_operational_totals(
     assert overview["group_security"]["unique_members"] == 1
     assert overview["backups"]["latest"]["local_exists"] is True
     assert overview["configuration"]["gift_quota"] == 2_500_000
+    assert "verification_ttl_minutes" not in overview["configuration"]
     assert "admin_pat" not in json.dumps(overview, ensure_ascii=False).lower()
     assert "admin-pat" not in json.dumps(overview, ensure_ascii=False)
     assert "NAG-ABC234" not in json.dumps(overview, ensure_ascii=False)

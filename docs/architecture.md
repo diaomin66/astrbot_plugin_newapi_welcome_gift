@@ -6,7 +6,7 @@
 - `newapi_gift/client.py`：New API 管理接口、管理员身份、额度单位和审计日志兼容。
 - `newapi_gift/database.py`：业务 SQLite、迁移、基线、资格、兑换锁、审计和 Page 聚合。
 - `newapi_gift/safety_ledger.py`：独立永久领取锁账本及外部一致性副本。
-- `newapi_gift/service.py`：领取状态机、显示名验证、预占、发放和核对。
+- `newapi_gift/service.py`：领取资格校验、预占、发放和核对。
 - `newapi_gift/onebot.py`：平台/机器人识别、群成员稳定快照和 notice 校验。
 - `newapi_gift/backup.py`：在线备份、SHA-256、SQLite/外键/安全不变量校验与轮换。
 - `newapi_gift/page_api.py`：只读统计、全量明细、递归脱敏和 CSV 导出。
@@ -28,9 +28,8 @@
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Challenge: 首次合法命令
-    Challenge --> Challenge: 验证码未匹配或过期后重建
-    Challenge --> Reserved: 显示名包含验证码
+    [*] --> Validated: QQ、群资格、ID 与账号状态通过
+    Validated --> Reserved: 事务内重新校验并预占 QQ 与 ID
     Reserved --> LedgerDurable: 业务主库和永久锁账本都已持久化
     Reserved --> Uncertain: 永久锁外部副本失败，远程请求不发送
     LedgerDurable --> Granted: HTTP 2xx 且 success=true
@@ -51,7 +50,6 @@ stateDiagram-v2
 - QQ 不是任一白名单群的安装时成员；
 - QQ 的首次入群资格仍有效；
 - New API ID 不在历史基线；
-- 验证任务属于同一 QQ、同一 ID，且未过期；
 - QQ、站点 + ID 均未存在永久领取锁。
 
 随后同事务写入 `redemptions`、`redemption_attempts` 和追加式审计。
@@ -70,7 +68,7 @@ stateDiagram-v2
 - `uq_redemptions_qq_global(qq_id)`
 - `uq_redemptions_site_user(site_key, newapi_user_id)`
 - `uq_join_events_qq_global(qq_id)`
-- `uq_challenges_qq_global(qq_id)`
+- `uq_challenges_qq_global(qq_id)`（仅保留旧数据库兼容和历史审计，不再创建新记录）
 - 永久锁账本 `UNIQUE(qq_id)`
 - 永久锁账本 `UNIQUE(site_key, newapi_user_id)`
 

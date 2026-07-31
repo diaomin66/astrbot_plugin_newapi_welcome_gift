@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-import secrets
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -24,7 +23,6 @@ from .security import redact_sensitive_text
 
 COMMON_USER_ROLE = 1
 ENABLED_USER_STATUS = 1
-CHALLENGE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,44 +258,6 @@ class GiftService:
                 "该 New API 账号创建时间不晚于插件基线完成时间，按历史账号永久拒绝领取。",
             )
 
-        generated_code = _new_challenge_code()
-        try:
-            challenge, created = await self.database.get_or_create_challenge(
-                site_key=self.active_site.site_key,
-                newapi_user_id=newapi_user_id,
-                platform_id=platform_id,
-                group_id=group_id,
-                qq_id=qq_id,
-                code=generated_code,
-                created_at=timestamp,
-                expires_at=timestamp
-                + self.config.verification_ttl_minutes * 60,
-            )
-        except ClaimConflictError as exc:
-            return ClaimOutcome("challenge_conflict", str(exc))
-
-        if created:
-            return ClaimOutcome(
-                "challenge_created",
-                _challenge_message(
-                    challenge.code,
-                    self.config.verification_ttl_minutes,
-                    newapi_user_id,
-                    self.config.claim_keyword,
-                ),
-            )
-        if challenge.code not in user.display_name:
-            remaining = max((challenge.expires_at - timestamp + 59) // 60, 1)
-            return ClaimOutcome(
-                "challenge_pending",
-                _challenge_message(
-                    challenge.code,
-                    remaining,
-                    newapi_user_id,
-                    self.config.claim_keyword,
-                ),
-            )
-
         try:
             redemption = await self.database.reserve_redemption(
                 site_key=self.active_site.site_key,
@@ -425,23 +385,6 @@ def _validate_user(user: NewApiUser) -> str:
     if user.status != ENABLED_USER_STATUS:
         return "该 New API 用户未启用，不能领取。"
     return ""
-
-
-def _new_challenge_code() -> str:
-    return "NAG-" + "".join(secrets.choice(CHALLENGE_ALPHABET) for _ in range(6))
-
-
-def _challenge_message(
-    code: str,
-    minutes: int,
-    user_id: int,
-    keyword: str,
-) -> str:
-    return (
-        f"请登录 New API，将显示名临时追加验证码 {code}，"
-        f"然后在 {minutes} 分钟内再次发送同一命令："
-        f"@机器人 {keyword} {user_id}。验证成功后可恢复原显示名。"
-    )
 
 
 def _conflict_outcome(

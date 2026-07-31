@@ -31,6 +31,20 @@ def test_valid_config_uses_decimal_quota() -> None:
     assert config.enabled_group_ids == frozenset({"123", "456"})
 
 
+def test_legacy_verification_ttl_setting_is_ignored_after_upgrade() -> None:
+    config = GiftConfig.from_mapping(
+        {
+            "newapi_base_url": "https://newapi.example.com",
+            "newapi_admin_pat": "pat",
+            "gift_amount": "5",
+            "enabled_group_ids": ["123"],
+            "verification_ttl_minutes": 10,
+        }
+    )
+
+    assert not hasattr(config, "verification_ttl_minutes")
+
+
 @pytest.mark.parametrize(
     "value",
     [

@@ -44,18 +44,6 @@ class GroupBaselineState:
 
 
 @dataclass(frozen=True, slots=True)
-class Challenge:
-    site_key: str
-    newapi_user_id: int
-    platform_id: str
-    group_id: str
-    qq_id: str
-    code: str
-    created_at: int
-    expires_at: int
-
-
-@dataclass(frozen=True, slots=True)
 class Redemption:
     redemption_id: int
     lock_token: str
@@ -1250,91 +1238,6 @@ class GiftDatabase:
         )
         return _redemption_from_row(row) if row else None
 
-    async def get_or_create_challenge(
-        self,
-        *,
-        site_key: str,
-        newapi_user_id: int,
-        platform_id: str,
-        group_id: str,
-        qq_id: str,
-        code: str,
-        created_at: int,
-        expires_at: int,
-    ) -> tuple[Challenge, bool]:
-        qq_id = _normalize_qq_id(qq_id)
-        async with self._write_transaction() as connection:
-            await connection.execute(
-                "DELETE FROM challenges WHERE expires_at <= ?",
-                (int(created_at),),
-            )
-            by_id = await _fetchone(
-                connection,
-                """
-                SELECT * FROM challenges
-                WHERE site_key = ? AND newapi_user_id = ?
-                """,
-                (site_key, int(newapi_user_id)),
-            )
-            if by_id:
-                if str(by_id["qq_id"]) != qq_id:
-                    raise ClaimConflictError("该 New API ID 正在由其他成员验证。")
-                return _challenge_from_row(by_id), False
-
-            by_qq = await _fetchone(
-                connection,
-                """
-                SELECT * FROM challenges
-                WHERE qq_id = ?
-                """,
-                (qq_id,),
-            )
-            if by_qq:
-                raise ClaimConflictError("你已有另一个正在验证的 New API ID。")
-
-            try:
-                await connection.execute(
-                    """
-                    INSERT INTO challenges(
-                        site_key, newapi_user_id, platform_id, group_id, qq_id,
-                        code, created_at, expires_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        site_key,
-                        int(newapi_user_id),
-                        platform_id,
-                        group_id,
-                        qq_id,
-                        code,
-                        int(created_at),
-                        int(expires_at),
-                    ),
-                )
-            except aiosqlite.IntegrityError as exc:
-                raise ClaimConflictError(
-                    "该 QQ 或 New API ID 已被其他验证任务占用。"
-                ) from exc
-            await _insert_audit(
-                connection,
-                kind="challenge_created",
-                site_key=site_key,
-                newapi_user_id=int(newapi_user_id),
-                qq_id=qq_id,
-                details={"expires_at": int(expires_at), "group_id": group_id},
-                created_at=int(created_at),
-            )
-            return Challenge(
-                site_key=site_key,
-                newapi_user_id=int(newapi_user_id),
-                platform_id=platform_id,
-                group_id=group_id,
-                qq_id=qq_id,
-                code=code,
-                created_at=int(created_at),
-                expires_at=int(expires_at),
-            ), True
-
     async def reserve_redemption(
         self,
         *,
@@ -1424,32 +1327,6 @@ class GiftDatabase:
             )
             if historical_user is not None:
                 raise ClaimConflictError("该 New API ID 属于永久历史基线。")
-            challenge = await _fetchone(
-                connection,
-                """
-                SELECT 1
-                FROM challenges
-                WHERE site_key = ?
-                  AND newapi_user_id = ?
-                  AND platform_id = ?
-                  AND group_id = ?
-                  AND qq_id = ?
-                  AND expires_at > ?
-                LIMIT 1
-                """,
-                (
-                    site_key,
-                    int(newapi_user_id),
-                    platform_id,
-                    group_id,
-                    qq_id,
-                    int(submitted_at),
-                ),
-            )
-            if challenge is None:
-                raise ClaimConflictError(
-                    "显示名验证任务不存在、已过期或归属不一致，额度请求未发送。"
-                )
             conflict = await _fetchone(
                 connection,
                 """
@@ -1506,13 +1383,6 @@ class GiftDatabase:
                     int(amount_quota),
                     int(submitted_at),
                 ),
-            )
-            await connection.execute(
-                """
-                DELETE FROM challenges
-                WHERE site_key = ? AND newapi_user_id = ? AND qq_id = ?
-                """,
-                (site_key, int(newapi_user_id), qq_id),
             )
             await _insert_audit(
                 connection,
@@ -3196,7 +3066,7 @@ async def _apply_security_migrations(
     )
     if duplicate_challenge is not None:
         raise RuntimeError(
-            "数据库存在重复 QQ 验证任务，无法启用全局验证约束："
+            "数据库存在重复 QQ 历史验证记录，无法启用兼容唯一约束："
             f"{duplicate_challenge['qq_id']}"
         )
     await connection.execute(
@@ -3450,19 +3320,6 @@ def _group_baseline_from_row(row: aiosqlite.Row) -> GroupBaselineState:
         group_id=str(row["group_id"]),
         initialized_at=int(row["initialized_at"]),
         member_count=int(row["member_count"]),
-    )
-
-
-def _challenge_from_row(row: aiosqlite.Row) -> Challenge:
-    return Challenge(
-        site_key=str(row["site_key"]),
-        newapi_user_id=int(row["newapi_user_id"]),
-        platform_id=str(row["platform_id"]),
-        group_id=str(row["group_id"]),
-        qq_id=str(row["qq_id"]),
-        code=str(row["code"]),
-        created_at=int(row["created_at"]),
-        expires_at=int(row["expires_at"]),
     )
 
 

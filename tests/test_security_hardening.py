@@ -51,16 +51,6 @@ async def prepare_reservation(
         joined_at=300,
         eligible_until=1_000,
     )
-    await database.get_or_create_challenge(
-        site_key=site_key,
-        newapi_user_id=newapi_user_id,
-        platform_id=platform_id,
-        group_id=group_id,
-        qq_id=qq_id,
-        code="NAG-ABC234",
-        created_at=350,
-        expires_at=900,
-    )
     return fingerprint
 
 
@@ -206,64 +196,24 @@ async def test_group_configuration_change_invalidates_old_reservation_context(
 
 
 @pytest.mark.asyncio
-async def test_reservation_requires_matching_unexpired_challenge(
+async def test_reservation_does_not_require_legacy_display_name_challenge(
     database: GiftDatabase,
 ) -> None:
     fingerprint = await prepare_reservation(database)
     await database.connection.execute("DELETE FROM challenges")
 
-    with pytest.raises(ClaimConflictError, match="验证任务"):
-        await database.reserve_redemption(
-            site_key="site-a",
-            newapi_user_id=10,
-            platform_id="adapter",
-            group_id="10001",
-            qq_id="20001",
-            amount_display="5",
-            amount_quota=2_500_000,
-            submitted_at=400,
-            group_baseline_fingerprint=fingerprint,
-        )
-
-
-@pytest.mark.asyncio
-async def test_challenge_qq_lock_is_global_across_sites(
-    database: GiftDatabase,
-) -> None:
-    await database.initialize_site(
-        site_key="site-a",
-        base_url="https://a.example.com",
-        user_ids=[],
-        captured_at=100,
-    )
-    await database.get_or_create_challenge(
+    redemption = await database.reserve_redemption(
         site_key="site-a",
         newapi_user_id=10,
         platform_id="adapter",
         group_id="10001",
         qq_id="20001",
-        code="NAG-ABC234",
-        created_at=200,
-        expires_at=800,
+        amount_display="5",
+        amount_quota=2_500_000,
+        submitted_at=400,
+        group_baseline_fingerprint=fingerprint,
     )
-    await database.initialize_site(
-        site_key="site-b",
-        base_url="https://b.example.com",
-        user_ids=[],
-        captured_at=300,
-    )
-
-    with pytest.raises(ClaimConflictError):
-        await database.get_or_create_challenge(
-            site_key="site-b",
-            newapi_user_id=20,
-            platform_id="adapter",
-            group_id="10001",
-            qq_id="20001",
-            code="NAG-DEF567",
-            created_at=400,
-            expires_at=900,
-        )
+    assert redemption.status == "submitting"
 
 
 @pytest.mark.asyncio
@@ -289,17 +239,6 @@ async def test_granted_qq_lock_is_global_across_sites(
         user_ids=[],
         captured_at=500,
     )
-    await database.get_or_create_challenge(
-        site_key="site-b",
-        newapi_user_id=20,
-        platform_id="adapter",
-        group_id="10001",
-        qq_id="20001",
-        code="NAG-DEF567",
-        created_at=520,
-        expires_at=800,
-    )
-
     with pytest.raises(ClaimConflictError):
         await database.reserve_redemption(
             site_key="site-b",

@@ -106,9 +106,9 @@ EXPORT_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("platform_id", "平台实例"),
         ("group_id", "群号"),
         ("qq_id", "QQ"),
-        ("created_at", "验证创建时间戳"),
-        ("expires_at", "验证过期时间戳"),
-        ("challenge_state", "验证状态"),
+        ("created_at", "历史验证创建时间戳"),
+        ("expires_at", "历史验证过期时间戳"),
+        ("challenge_state", "历史验证状态"),
     ],
     "audit": [
         ("id", "审计ID"),
@@ -689,7 +689,6 @@ class GiftPageApi:
             "enabled_group_ids": sorted(config.enabled_group_ids),
             "claim_keyword": config.claim_keyword,
             "claim_window_days": config.claim_window_days,
-            "verification_ttl_minutes": config.verification_ttl_minutes,
             "welcome_template": config.welcome_template,
             "backup_time": f"{config.backup_hour:02d}:{config.backup_minute:02d}",
             "next_backup_at": _next_backup_timestamp(

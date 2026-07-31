@@ -17,7 +17,6 @@ SQLITE_INT64_MAX = 9_223_372_036_854_775_807
 class NewApiUser:
     user_id: int
     username: str
-    display_name: str
     role: int
     status: int
     created_at: int
@@ -36,7 +35,6 @@ class NewApiUser:
         return cls(
             user_id=user_id,
             username=str(payload.get("username") or ""),
-            display_name=str(payload.get("display_name") or ""),
             role=role,
             status=status,
             created_at=created_at,
@@ -62,7 +60,7 @@ class NewApiClient:
         headers = {
             "Authorization": f"Bearer {admin_pat}",
             "Accept": "application/json",
-            "User-Agent": "astrbot-newapi-welcome-gift/1.0.2",
+            "User-Agent": "astrbot-newapi-welcome-gift/1.1.0",
         }
         if admin_user_id is not None:
             headers["New-Api-User"] = str(admin_user_id)

@@ -347,7 +347,6 @@ async def test_get_user_parses_required_fields() -> None:
                 "data": {
                     "id": 42,
                     "username": "u",
-                    "display_name": "User NAG-ABC234",
                     "role": 1,
                     "status": 1,
                     "created_at": 1234,
@@ -365,7 +364,6 @@ async def test_get_user_parses_required_fields() -> None:
     finally:
         await client.close()
     assert user.user_id == 42
-    assert user.display_name.endswith("NAG-ABC234")
     assert user.created_at == 1234
 
 
@@ -496,7 +494,6 @@ async def test_get_user_rejects_mismatched_id() -> None:
                 "data": {
                     "id": 99,
                     "username": "u",
-                    "display_name": "u",
                     "role": 1,
                     "status": 1,
                     "created_at": 1234,

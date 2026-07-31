@@ -113,9 +113,9 @@ const DATASETS = {
     ],
   },
   challenges: {
-    title: "验证任务",
-    kicker: "OWNERSHIP VERIFICATION",
-    description: "显示当前验证任务的归属、时间与状态；实际验证码永不返回页面。",
+    title: "历史验证记录",
+    kicker: "LEGACY VERIFICATION ARCHIVE",
+    description: "仅展示升级前遗留的显示名验证记录；当前版本不再创建验证码，验证码内容仍不会返回页面。",
     filters: ["state", "site_key", "group_id", "qq_id", "newapi_user_id", "date"],
     columns: [
       ["challenge_state", "状态", "status"],
@@ -223,7 +223,7 @@ const FIELD_LABELS = {
   captured_at: "基线采集时间",
   created_at: "创建 / 发生时间",
   expires_at: "验证过期时间",
-  challenge_state: "验证任务状态",
+  challenge_state: "历史验证状态",
   kind: "事件 / 备份类型",
   redemption_id: "领取记录 ID",
   details: "结构化安全详情",
@@ -680,9 +680,9 @@ function renderMetrics(overview) {
       color: "var(--danger)",
     },
     {
-      label: "有效验证任务",
-      value: formatNumber(counts.active_challenges),
-      note: `${formatNumber(counts.challenges)} 条当前留存`,
+      label: "历史验证记录",
+      value: formatNumber(counts.challenges),
+      note: `${formatNumber(counts.active_challenges)} 条尚未过期，仅供升级审计`,
       color: "var(--blue)",
     },
     {
@@ -1042,7 +1042,6 @@ function renderHealth() {
     ["启用群白名单", (configuration.enabled_group_ids || []).join("、") || "—"],
     ["领取关键词", configuration.claim_keyword || "—"],
     ["领取期限", `${configuration.claim_window_days || 0} 天`],
-    ["验证码有效期", `${configuration.verification_ttl_minutes || 0} 分钟`],
     ["欢迎模板", configuration.welcome_template || "—"],
     ["每日备份时间", configuration.backup_time || "—"],
     ["下次自动备份", formatTimestamp(configuration.next_backup_at)],

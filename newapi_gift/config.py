@@ -165,7 +165,6 @@ class GiftConfig:
     enabled_group_ids: frozenset[str]
     claim_keyword: str
     claim_window_days: int
-    verification_ttl_minutes: int
     welcome_template: str
     external_backup_dir: Path | None
     backup_hour: int
@@ -218,12 +217,6 @@ class GiftConfig:
                 "claim_window_days",
                 7,
                 30,
-            ),
-            verification_ttl_minutes=_positive_int(
-                mapping.get("verification_ttl_minutes"),
-                "verification_ttl_minutes",
-                10,
-                1_440,
             ),
             welcome_template=str(
                 mapping.get("welcome_template") or DEFAULT_WELCOME_TEMPLATE
