@@ -1,7 +1,7 @@
 name: astrbot_plugin_newapi_welcome_gift
 display_name: New API 新人礼
 desc: QQ OneBot v11 入群欢迎、New API 历史用户基线、显示名验证与一次性新人额度发放。
-version: v1.0.0
+version: v1.0.1
 author: Codex
 repo: https://github.com/diaomin66/astrbot_plugin_newapi_welcome_gift
 short_desc: 安全的一次性 New API 新人礼插件。

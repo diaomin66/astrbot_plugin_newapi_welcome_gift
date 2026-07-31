@@ -13,28 +13,52 @@ from astrbot.api.message_components import At, Plain
 from astrbot.api.star import Context, Star, StarTools, register
 from astrbot.api.web import json_response, request
 
-from newapi_gift.backup import BackupManager
-from newapi_gift.client import NewApiClient
-from newapi_gift.config import GiftConfig
-from newapi_gift.database import GiftDatabase
-from newapi_gift.errors import (
-    BackupError,
-    ConfigError,
-    GroupBaselineError,
-    NewApiError,
-)
-from newapi_gift.messages import parse_claim_message, render_welcome_parts
-from newapi_gift.onebot import (
-    fetch_group_member_snapshot,
-    group_baseline_fingerprint,
-    resolve_onebot_self_id,
-)
-from newapi_gift.page_api import GiftPageApi, page_error_payload
-from newapi_gift.security import is_dashboard_session, validate_notice_timestamp
-from newapi_gift.service import GiftService
+if __package__:
+    from .newapi_gift.backup import BackupManager
+    from .newapi_gift.client import NewApiClient
+    from .newapi_gift.config import GiftConfig
+    from .newapi_gift.database import GiftDatabase
+    from .newapi_gift.errors import (
+        BackupError,
+        ConfigError,
+        GroupBaselineError,
+        NewApiError,
+    )
+    from .newapi_gift.messages import parse_claim_message, render_welcome_parts
+    from .newapi_gift.onebot import (
+        fetch_group_member_snapshot,
+        group_baseline_fingerprint,
+        resolve_onebot_self_id,
+    )
+    from .newapi_gift.page_api import GiftPageApi, page_error_payload
+    from .newapi_gift.security import (
+        is_dashboard_session,
+        validate_notice_timestamp,
+    )
+    from .newapi_gift.service import GiftService
+else:
+    from newapi_gift.backup import BackupManager
+    from newapi_gift.client import NewApiClient
+    from newapi_gift.config import GiftConfig
+    from newapi_gift.database import GiftDatabase
+    from newapi_gift.errors import (
+        BackupError,
+        ConfigError,
+        GroupBaselineError,
+        NewApiError,
+    )
+    from newapi_gift.messages import parse_claim_message, render_welcome_parts
+    from newapi_gift.onebot import (
+        fetch_group_member_snapshot,
+        group_baseline_fingerprint,
+        resolve_onebot_self_id,
+    )
+    from newapi_gift.page_api import GiftPageApi, page_error_payload
+    from newapi_gift.security import is_dashboard_session, validate_notice_timestamp
+    from newapi_gift.service import GiftService
 
 PLUGIN_NAME = "astrbot_plugin_newapi_welcome_gift"
-PLUGIN_VERSION = "1.0.0"
+PLUGIN_VERSION = "1.0.1"
 SITE_SWITCH_CONFIRMATION = "确认切换"
 GROUP_BASELINE_RETRY_SECONDS = 60
 NOTICE_MAX_CLOCK_SKEW_SECONDS = 300

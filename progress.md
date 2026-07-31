@@ -70,3 +70,33 @@
 - `tests/__init__.py`：测试包标识。
 - `progress.md`：按规范追加本轮实现、验证、文件清单和回滚信息。
 - 回滚点：GitHub 发布后执行 `git revert <本任务提交哈希>` 可完整回退本轮；如需只回退 Page 永久锁数据集，可还原 `newapi_gift/safety_ledger.py`、`newapi_gift/database.py`、`newapi_gift/page_api.py`、`pages/newapi-gift/` 和对应 Page 测试。
+
+## 2026-07-31 - Task: 修复 AstrBot 包加载时找不到 newapi_gift
+
+### What was done
+
+- 复现 AstrBot 4.26.8 以 `data.plugins.astrbot_plugin_newapi_welcome_gift.main` 命名空间包加载插件时，入口的顶层绝对导入无法找到 `newapi_gift`。
+- 插件作为 AstrBot 包加载时改用 `.newapi_gift` 相对导入；直接从源码目录执行或本地开发测试时继续兼容 `newapi_gift` 绝对导入。
+- 新增独立子进程回归测试，在不把插件目录加入 `sys.path` 的情况下模拟 AstrBot 命名空间包加载，防止再次出现同类问题。
+- 插件版本从 `1.0.0` 升级到 `1.0.1`，便于 AstrBot 识别本次修复版本。
+
+### Testing
+
+- 修复前真实 AstrBot 包导入稳定复现：`ModuleNotFoundError: No module named 'newapi_gift'`。
+- `python -m pytest tests\test_plugin_import.py -q`：修复前失败，修复后通过。
+- `python -m pytest -q`：107 项测试全部通过。
+- `python -m ruff check .`：通过。
+- `node --check pages\newapi-gift\app.js`：通过。
+- `python -m py_compile main.py newapi_gift\*.py`：通过。
+- `python -m json.tool _conf_schema.json`：通过。
+- 使用本机 AstrBot 4.26.8 虚拟环境，按 `data.plugins.<插件名>.main` 的真实命名空间路径导入：通过，版本为 `1.0.1`。
+- 本地源码直接 `import main`：通过；Page 响应头、Dashboard 请求对象和 `on_platform_loaded` 钩子仍兼容。
+
+### Notes
+
+- `main.py`：根据 `__package__` 选择 AstrBot 包相对导入或本地源码绝对导入，并更新插件版本。
+- `metadata.yaml`：版本更新为 `v1.0.1`。
+- `pyproject.toml`：项目版本更新为 `1.0.1`。
+- `tests/test_plugin_import.py`：新增 AstrBot 命名空间包加载回归测试。
+- `progress.md`：追加本次根因、修复和验证记录。
+- 回滚方式：执行 `git revert <本次修复提交哈希>`；若仅临时回退导入逻辑，可还原 `main.py`、`metadata.yaml`、`pyproject.toml` 并删除 `tests/test_plugin_import.py`。
