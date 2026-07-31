@@ -1,0 +1,72 @@
+## 2026-07-31 - Task: 实现并安全加固 AstrBot New API 新人礼插件及完整数据 Page
+
+### What was done
+
+- 完成 AstrBot 4.26.8 / QQ OneBot v11 新人礼完整流程：New API 历史用户基线、白名单群初始成员永久禁领、实时入群欢迎、显示名验证码、额度增量发放和管理员核对。
+- 建立单 QQ 全局永久一次、单站点 + New API ID 永久一次的数据库约束，并增加独立永久锁账本和外部安全副本，恢复旧业务快照时自动补回领取锁。
+- 将所有已发送额度请求的非确定成功结果永久锁为 `uncertain`，人工“未到账”也不释放 QQ 或 ID。
+- 完成群成员稳定快照、机器人 QQ 绑定、notice 新鲜度验证、站点/群切换互斥、事务内最终复核、敏感信息脱敏和备份恢复安全检查。
+- 完成只读 AstrBot Page：总览、趋势、群分布、配置健康、备份文件校验，以及发放、永久锁、资格、群基线、初始成员、New API 基线、验证、审计、备份、站点共 10 类全量明细和 CSV 导出。
+- 修复 README、配置 Schema 和全部正式文档的中文编码，新增 UTF-8/乱码回归测试；删除临时 Page mock 和 AstrBot 导入产生的无关运行文件。
+- 将 New API 兼容基准更新到 2026-07-31 官方 `main` 提交 `8461e5339d483f3c0699fb009567be9cec25846d`，核对本插件使用的用户、额度、状态和审计接口未发生不兼容变化。
+
+### Testing
+
+- `python -m pytest -q`：106 项测试全部通过。
+- `python -m ruff check .`：通过。
+- `node --check pages\newapi-gift\app.js`：通过。
+- `python -m py_compile main.py newapi_gift\*.py`：通过。
+- `python -m json.tool _conf_schema.json`：通过。
+- `git diff --check`：通过。
+- 双独立 SQLite 连接、40 路并发预占测试连续执行 20 轮：全部通过，每轮仅一个预占成功。
+- 使用本机 AstrBot 4.26.8 虚拟环境真实导入插件：通过；`json_response(headers=...)`、`request.username`、`filter.on_platform_loaded()` 均存在。
+- 使用真实 AstrBot API 实例化插件并注册 Page：成功注册 `page/overview`、`page/table`、`page/export` 三个只读 GET 路由。
+- `git ls-remote` 核对 New API 官方 `main` 当前提交，并比较关键接口文件：用户、额度、状态和路由无变化；审计文件变化不影响管理员日志匹配。
+- `tests/test_text_encoding.py`：全部正式文本可按 UTF-8 严格读取，不含 Unicode 替换字符或连续未知问号占位。
+
+### Notes
+
+- `.gitignore`：忽略 Python/测试缓存、临时 Page 文件、AstrBot 相对运行数据和 SQLite 运行文件。
+- `LICENSE`：项目 MIT 许可证。
+- `README.md`：完整安装、配置、领取、安全、Page、备份和开发说明，中文 UTF-8 重写。
+- `_conf_schema.json`：AstrBot 配置 Schema、中文提示和安全限制。
+- `main.py`：插件入口、生命周期、OneBot 事件、群成员基线、管理员命令和 Page 路由。
+- `metadata.yaml`：插件名称、版本、兼容范围和 GitHub 仓库地址。
+- `pyproject.toml`：Python 包、依赖、pytest 和 Ruff 配置。
+- `requirements.txt`：运行依赖清单。
+- `docs/architecture.md`：模块、启动顺序、状态机、原子性、并发和审计架构。
+- `docs/newapi-compatibility.md`：New API 最新主线接口、额度和审计兼容依据。
+- `docs/operations.md`：部署、群基线故障、待核对、备份恢复和站点切换操作手册。
+- `docs/page.md`：Page 访问控制、统计口径、10 类数据集、筛选和 CSV 安全说明。
+- `docs/security.md`：威胁边界、永久锁、入群真实性、敏感信息和灾难恢复安全模型。
+- `newapi_gift/__init__.py`：插件业务包入口。
+- `newapi_gift/backup.py`：SQLite 在线备份、校验、轮换、月备修复和外部补传。
+- `newapi_gift/client.py`：New API 管理员 PAT 客户端、稳定分页、用户查询、额度增量和审计日志。
+- `newapi_gift/config.py`：站点 URL、Decimal 金额、群白名单、TLS 和备份配置校验。
+- `newapi_gift/database.py`：Schema v4、迁移、基线、资格、永久预占、审计、健康统计和 Page 查询。
+- `newapi_gift/errors.py`：业务、配置、New API、群基线、备份和安全账本异常类型。
+- `newapi_gift/messages.py`：真实 At 命令解析、数字 ID 边界和欢迎模板渲染。
+- `newapi_gift/onebot.py`：机器人身份探活、双次稳定群成员快照和群配置指纹。
+- `newapi_gift/page_api.py`：Dashboard 统计、10 类明细、递归脱敏、备份清单和 CSV 导出。
+- `newapi_gift/safety_ledger.py`：独立永久锁账本、外部副本、健康状态和 Page 分页筛选。
+- `newapi_gift/security.py`：凭据/验证码脱敏、Dashboard 会话判断和 notice 时间校验。
+- `newapi_gift/service.py`：初始化、领取、显示名验证、发放、不确定结果和人工/自动核对状态机。
+- `pages/newapi-gift/index.html`：完整数据总账 Page 结构、10 类导航和筛选控件。
+- `pages/newapi-gift/app.js`：Page 数据请求、图表、表格、永久锁明细、导出、主题和交互逻辑。
+- `pages/newapi-gift/style.css`：桌面/移动端、亮暗主题、表格、图表、健康卡片和对话框样式。
+- `tests/conftest.py`：测试配置、临时数据库和群基线夹具。
+- `tests/test_backup.py`：备份、保留、损坏月备、外部补传和业务不变量测试。
+- `tests/test_client.py`：New API 分页、身份、额度、审计和不确定结果测试。
+- `tests/test_config.py`：URL、TLS、金额、SQLite int64 和群配置测试。
+- `tests/test_database.py`：基线、资格、验证、并发预占和永久锁测试。
+- `tests/test_messages.py`：真实 At、格式噪声、ID 边界和欢迎模板测试。
+- `tests/test_onebot.py`：群成员稳定快照、机器人身份、人数和超时测试。
+- `tests/test_page_api.py`：Page 总览、全部数据集、永久锁筛选、CSV 和脱敏测试。
+- `tests/test_page_frontend.py`：Page Bridge、只读 API、10 类导航和前端安全测试。
+- `tests/test_security_final.py`：URL 别名、机器人切换、旧备份、切换竞态、Page 鉴权和敏感信息最终测试。
+- `tests/test_security_hardening.py`：初始成员、跨群续期、双连接并发、重启恢复和迁移对抗测试。
+- `tests/test_service.py`：完整领取、资格、并发、远程异常和审计核对测试。
+- `tests/test_text_encoding.py`：全仓 UTF-8 和用户可见中文乱码回归测试。
+- `tests/__init__.py`：测试包标识。
+- `progress.md`：按规范追加本轮实现、验证、文件清单和回滚信息。
+- 回滚点：GitHub 发布后执行 `git revert <本任务提交哈希>` 可完整回退本轮；如需只回退 Page 永久锁数据集，可还原 `newapi_gift/safety_ledger.py`、`newapi_gift/database.py`、`newapi_gift/page_api.py`、`pages/newapi-gift/` 和对应 Page 测试。
