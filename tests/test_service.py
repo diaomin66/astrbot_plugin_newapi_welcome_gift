@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 from dataclasses import replace
 
 import pytest
@@ -52,11 +51,10 @@ class FakeClient:
         return self.logs
 
 
-def user(user_id: int, *, display_name: str = "", role: int = 1, status: int = 1):
+def user(user_id: int, *, role: int = 1, status: int = 1):
     return NewApiUser(
         user_id=user_id,
         username=f"user-{user_id}",
-        display_name=display_name,
         role=role,
         status=status,
         created_at=2_000_000_000,
@@ -87,14 +85,8 @@ async def record_join(service: GiftService, *, qq: str, now: int = 1_000) -> Non
     )
 
 
-def extract_code(message: str) -> str:
-    match = re.search(r"NAG-[A-Z2-9]{6}", message)
-    assert match
-    return match.group(0)
-
-
 @pytest.mark.asyncio
-async def test_full_challenge_and_grant_flow(
+async def test_direct_id_claim_and_grant_flow(
     database: GiftDatabase,
     config: GiftConfig,
 ) -> None:
@@ -103,7 +95,7 @@ async def test_full_challenge_and_grant_flow(
     fake.users[2] = user(2)
     await record_join(service, qq="20001")
 
-    first = await service.handle_claim(
+    granted = await service.handle_claim(
         platform_id="adapter",
         bot_self_id="90001",
         group_id="10001",
@@ -111,19 +103,7 @@ async def test_full_challenge_and_grant_flow(
         newapi_user_id=2,
         now=1_001,
     )
-    assert first.code == "challenge_created"
-    challenge = extract_code(first.message)
-
-    fake.users[2] = replace(fake.users[2], display_name=f"新人 {challenge}")
-    second = await service.handle_claim(
-        platform_id="adapter",
-        bot_self_id="90001",
-        group_id="10001",
-        qq_id="20001",
-        newapi_user_id=2,
-        now=1_002,
-    )
-    assert second.code == "granted"
+    assert granted.code == "granted"
     assert fake.add_calls == [(2, 2_500_000)]
 
     repeated = await service.handle_claim(
@@ -132,9 +112,52 @@ async def test_full_challenge_and_grant_flow(
         group_id="10001",
         qq_id="20001",
         newapi_user_id=2,
-        now=1_003,
+        now=1_002,
     )
     assert repeated.code == "already_granted"
+    assert fake.add_calls == [(2, 2_500_000)]
+
+
+@pytest.mark.asyncio
+async def test_direct_claim_keeps_qq_and_id_permanently_unique(
+    database: GiftDatabase,
+    config: GiftConfig,
+) -> None:
+    fake = FakeClient({})
+    service = await initialized_service(database, config, fake)
+    fake.users[2] = user(2)
+    fake.users[3] = user(3)
+    await record_join(service, qq="20001")
+    await record_join(service, qq="20002")
+
+    granted = await service.handle_claim(
+        platform_id="adapter",
+        bot_self_id="90001",
+        group_id="10001",
+        qq_id="20001",
+        newapi_user_id=2,
+        now=1_001,
+    )
+    same_qq_other_id = await service.handle_claim(
+        platform_id="adapter",
+        bot_self_id="90001",
+        group_id="10001",
+        qq_id="20001",
+        newapi_user_id=3,
+        now=1_002,
+    )
+    other_qq_same_id = await service.handle_claim(
+        platform_id="adapter",
+        bot_self_id="90001",
+        group_id="10001",
+        qq_id="20002",
+        newapi_user_id=2,
+        now=1_003,
+    )
+
+    assert granted.code == "granted"
+    assert same_qq_other_id.code == "already_granted"
+    assert other_qq_same_id.code == "already_granted"
     assert fake.add_calls == [(2, 2_500_000)]
 
 
@@ -202,7 +225,7 @@ async def test_only_enabled_common_users_can_claim(
 
 
 @pytest.mark.asyncio
-async def test_concurrent_verified_claim_submits_quota_once(
+async def test_concurrent_direct_claim_submits_quota_once(
     database: GiftDatabase,
     config: GiftConfig,
 ) -> None:
@@ -212,19 +235,6 @@ async def test_concurrent_verified_claim_submits_quota_once(
     fake.users[2] = user(2)
     await record_join(service, qq="20001")
 
-    first = await service.handle_claim(
-        platform_id="adapter",
-        bot_self_id="90001",
-        group_id="10001",
-        qq_id="20001",
-        newapi_user_id=2,
-        now=1_001,
-    )
-    fake.users[2] = replace(
-        fake.users[2],
-        display_name=extract_code(first.message),
-    )
-
     results = await asyncio.gather(
         *(
             service.handle_claim(
@@ -233,7 +243,7 @@ async def test_concurrent_verified_claim_submits_quota_once(
                 group_id="10001",
                 qq_id="20001",
                 newapi_user_id=2,
-                now=1_002,
+                now=1_001,
             )
             for _ in range(20)
         )
@@ -258,7 +268,7 @@ async def test_ambiguous_result_is_locked_without_retry(
     fake.users[2] = user(2)
     await record_join(service, qq="20001")
 
-    first = await service.handle_claim(
+    uncertain = await service.handle_claim(
         platform_id="adapter",
         bot_self_id="90001",
         group_id="10001",
@@ -266,25 +276,13 @@ async def test_ambiguous_result_is_locked_without_retry(
         newapi_user_id=2,
         now=1_001,
     )
-    fake.users[2] = replace(
-        fake.users[2],
-        display_name=extract_code(first.message),
-    )
-    uncertain = await service.handle_claim(
-        platform_id="adapter",
-        bot_self_id="90001",
-        group_id="10001",
-        qq_id="20001",
-        newapi_user_id=2,
-        now=1_002,
-    )
     repeated = await service.handle_claim(
         platform_id="adapter",
         bot_self_id="90001",
         group_id="10001",
         qq_id="20001",
         newapi_user_id=2,
-        now=1_003,
+        now=1_002,
     )
     assert uncertain.code == "uncertain"
     assert repeated.code == "uncertain_existing"
@@ -301,25 +299,13 @@ async def test_success_false_is_locked_as_uncertain(
     service = await initialized_service(database, config, fake)
     fake.users[2] = user(2)
     await record_join(service, qq="20001")
-    first = await service.handle_claim(
-        platform_id="adapter",
-        bot_self_id="90001",
-        group_id="10001",
-        qq_id="20001",
-        newapi_user_id=2,
-        now=1_001,
-    )
-    fake.users[2] = replace(
-        fake.users[2],
-        display_name=extract_code(first.message),
-    )
     rejected = await service.handle_claim(
         platform_id="adapter",
         bot_self_id="90001",
         group_id="10001",
         qq_id="20001",
         newapi_user_id=2,
-        now=1_002,
+        now=1_001,
     )
     assert rejected.code == "uncertain"
     conflict = await database.get_redemption_conflict(
@@ -341,7 +327,7 @@ async def test_audit_log_can_resolve_uncertain_record(
     service = await initialized_service(database, config, fake)
     fake.users[2] = user(2)
     await record_join(service, qq="20001")
-    challenge = await service.handle_claim(
+    uncertain = await service.handle_claim(
         platform_id="adapter",
         bot_self_id="90001",
         group_id="10001",
@@ -349,24 +335,12 @@ async def test_audit_log_can_resolve_uncertain_record(
         newapi_user_id=2,
         now=1_001,
     )
-    fake.users[2] = replace(
-        fake.users[2],
-        display_name=extract_code(challenge.message),
-    )
-    uncertain = await service.handle_claim(
-        platform_id="adapter",
-        bot_self_id="90001",
-        group_id="10001",
-        qq_id="20001",
-        newapi_user_id=2,
-        now=1_002,
-    )
     fake.logs = [
         {
             "id": 88,
             "request_id": "req-stable-88",
             "user_id": fake.admin_user_id,
-            "created_at": 1_003,
+            "created_at": 1_002,
             "other": json.dumps(
                 {
                     "op": {
@@ -399,7 +373,7 @@ async def test_audit_log_from_other_admin_does_not_resolve(
     service = await initialized_service(database, config, fake)
     fake.users[2] = user(2)
     await record_join(service, qq="20001")
-    challenge = await service.handle_claim(
+    uncertain = await service.handle_claim(
         platform_id="adapter",
         bot_self_id="90001",
         group_id="10001",
@@ -407,23 +381,11 @@ async def test_audit_log_from_other_admin_does_not_resolve(
         newapi_user_id=2,
         now=1_001,
     )
-    fake.users[2] = replace(
-        fake.users[2],
-        display_name=extract_code(challenge.message),
-    )
-    uncertain = await service.handle_claim(
-        platform_id="adapter",
-        bot_self_id="90001",
-        group_id="10001",
-        qq_id="20001",
-        newapi_user_id=2,
-        now=1_002,
-    )
     fake.logs = [
         {
             "id": 89,
             "user_id": 90002,
-            "created_at": 1_003,
+            "created_at": 1_002,
             "other": json.dumps(
                 {
                     "op": {
@@ -471,12 +433,12 @@ async def test_account_not_newer_than_baseline_is_rejected(
     assert outcome.code == "baseline"
     assert fake.get_calls == [2]
     assert fake.add_calls == []
-    challenge = await (
+    legacy_challenge = await (
         await database.connection.execute(
             "SELECT 1 FROM challenges WHERE qq_id = '20001'"
         )
     ).fetchone()
-    assert challenge is None
+    assert legacy_challenge is None
 
 
 @pytest.mark.asyncio

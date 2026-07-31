@@ -180,16 +180,6 @@ async def test_old_business_snapshot_cannot_erase_permanent_lock(
         joined_at=200,
         eligible_until=2_000,
     )
-    await first.get_or_create_challenge(
-        site_key="site",
-        newapi_user_id=10,
-        platform_id="adapter",
-        group_id="10001",
-        qq_id="20001",
-        code="NAG-ABC234",
-        created_at=300,
-        expires_at=1_000,
-    )
     await first.close()
     shutil.copy2(path, old_snapshot)
 
@@ -262,17 +252,6 @@ async def test_external_permanent_ledger_failure_blocks_quota_stage(
             joined_at=200,
             eligible_until=2_000,
         )
-        await database.get_or_create_challenge(
-            site_key="site",
-            newapi_user_id=10,
-            platform_id="adapter",
-            group_id="10001",
-            qq_id="20001",
-            code="NAG-ABC234",
-            created_at=300,
-            expires_at=1_000,
-        )
-
         with pytest.raises(ClaimConflictError, match="安全账本"):
             await database.reserve_redemption(
                 site_key="site",
@@ -322,7 +301,7 @@ async def test_site_rebuild_waits_for_in_flight_claim(
     )
     assert service.active_site is not None
     client.users[2] = replace(
-        user(2, display_name="NAG-ABC234"),
+        user(2),
         created_at=service.active_site.initialized_at + 1,
     )
     await service.record_join(
@@ -332,17 +311,6 @@ async def test_site_rebuild_waits_for_in_flight_claim(
         qq_id="20001",
         joined_at=200,
     )
-    await database.get_or_create_challenge(
-        site_key=config.site_key,
-        newapi_user_id=2,
-        platform_id="adapter",
-        group_id="10001",
-        qq_id="20001",
-        code="NAG-ABC234",
-        created_at=300,
-        expires_at=1_000,
-    )
-
     claim = asyncio.create_task(
         service.handle_claim(
             platform_id="adapter",
@@ -446,16 +414,6 @@ async def test_missing_business_lock_is_rebuilt_from_attempt_history(
         joined_at=200,
         eligible_until=2_000,
     )
-    await database.get_or_create_challenge(
-        site_key="site",
-        newapi_user_id=10,
-        platform_id="adapter",
-        group_id="10001",
-        qq_id="20001",
-        code="NAG-ABC234",
-        created_at=300,
-        expires_at=1_000,
-    )
     redemption = await database.reserve_redemption(
         site_key="site",
         newapi_user_id=10,
@@ -513,16 +471,6 @@ async def test_lock_attempt_identity_mismatch_fails_closed(
         qq_id="20001",
         joined_at=200,
         eligible_until=2_000,
-    )
-    await database.get_or_create_challenge(
-        site_key="site",
-        newapi_user_id=10,
-        platform_id="adapter",
-        group_id="10001",
-        qq_id="20001",
-        code="NAG-ABC234",
-        created_at=300,
-        expires_at=1_000,
     )
     await database.reserve_redemption(
         site_key="site",

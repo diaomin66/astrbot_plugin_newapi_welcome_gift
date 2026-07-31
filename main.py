@@ -58,7 +58,7 @@ else:
     from newapi_gift.service import GiftService
 
 PLUGIN_NAME = "astrbot_plugin_newapi_welcome_gift"
-PLUGIN_VERSION = "1.0.2"
+PLUGIN_VERSION = "1.1.0"
 SITE_SWITCH_CONFIRMATION = "确认切换"
 GROUP_BASELINE_RETRY_SECONDS = 60
 NOTICE_MAX_CLOCK_SKEW_SECONDS = 300

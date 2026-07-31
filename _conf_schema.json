@@ -46,16 +46,6 @@
     },
     "hint": "同一 QQ 只使用插件观察到的首次有效入群时间，重复、退群重进或跨群入群不会延长领取期限。"
   },
-  "verification_ttl_minutes": {
-    "description": "显示名验证码有效分钟数",
-    "type": "int",
-    "default": 10,
-    "slider": {
-      "min": 1,
-      "max": 60,
-      "step": 1
-    }
-  },
   "welcome_template": {
     "description": "入群欢迎内容",
     "type": "text",

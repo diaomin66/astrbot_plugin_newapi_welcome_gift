@@ -19,7 +19,6 @@ def config(tmp_path: Path) -> GiftConfig:
             "enabled_group_ids": ["10001", "10002"],
             "claim_keyword": "新人礼",
             "claim_window_days": 7,
-            "verification_ttl_minutes": 10,
             "external_backup_dir": str(tmp_path / "external"),
             "backup_time": "03:00",
             "tls_verify": True,

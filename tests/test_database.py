@@ -89,74 +89,6 @@ async def test_join_notice_dedupes_and_tracks_window(database: GiftDatabase) -> 
 
 
 @pytest.mark.asyncio
-async def test_challenge_prevents_id_and_qq_races(database: GiftDatabase) -> None:
-    await database.initialize_site(
-        site_key="site",
-        base_url="https://example.com",
-        user_ids=[],
-    )
-    challenge, created = await database.get_or_create_challenge(
-        site_key="site",
-        newapi_user_id=10,
-        platform_id="adapter",
-        group_id="100",
-        qq_id="20001",
-        code="NAG-AAAAAA",
-        created_at=100,
-        expires_at=200,
-    )
-    assert created
-    same, created_again = await database.get_or_create_challenge(
-        site_key="site",
-        newapi_user_id=10,
-        platform_id="adapter",
-        group_id="100",
-        qq_id="20001",
-        code="NAG-BBBBBB",
-        created_at=101,
-        expires_at=201,
-    )
-    assert not created_again
-    assert same.code == challenge.code
-
-    with pytest.raises(ClaimConflictError):
-        await database.get_or_create_challenge(
-            site_key="site",
-            newapi_user_id=10,
-            platform_id="adapter",
-            group_id="100",
-            qq_id="20002",
-            code="NAG-CCCCCC",
-            created_at=102,
-            expires_at=202,
-        )
-    with pytest.raises(ClaimConflictError):
-        await database.get_or_create_challenge(
-            site_key="site",
-            newapi_user_id=11,
-            platform_id="adapter",
-            group_id="100",
-            qq_id="20001",
-            code="NAG-DDDDDD",
-            created_at=102,
-            expires_at=202,
-        )
-
-    expired, created_after_expiry = await database.get_or_create_challenge(
-        site_key="site",
-        newapi_user_id=11,
-        platform_id="adapter",
-        group_id="100",
-        qq_id="20001",
-        code="NAG-EEEEEE",
-        created_at=201,
-        expires_at=301,
-    )
-    assert created_after_expiry
-    assert expired.newapi_user_id == 11
-
-
-@pytest.mark.asyncio
 async def test_concurrent_reservation_allows_only_one(database: GiftDatabase) -> None:
     await database.initialize_site(
         site_key="site",
@@ -175,17 +107,6 @@ async def test_concurrent_reservation_allows_only_one(database: GiftDatabase) ->
         joined_at=1_000,
         eligible_until=2_000,
     )
-    await database.get_or_create_challenge(
-        site_key="site",
-        newapi_user_id=100,
-        platform_id="adapter",
-        group_id="100",
-        qq_id="20001",
-        code="NAG-ABC234",
-        created_at=1_050,
-        expires_at=1_500,
-    )
-
     async def reserve():
         return await database.reserve_redemption(
             site_key="site",
@@ -229,16 +150,6 @@ async def test_uncertain_record_stays_locked_until_manual_resolution(
         qq_id="20001",
         joined_at=1_000,
         eligible_until=2_000,
-    )
-    await database.get_or_create_challenge(
-        site_key="site",
-        newapi_user_id=100,
-        platform_id="adapter",
-        group_id="100",
-        qq_id="20001",
-        code="NAG-ABC234",
-        created_at=1_050,
-        expires_at=1_500,
     )
     redemption = await database.reserve_redemption(
         site_key="site",
@@ -290,16 +201,6 @@ async def test_reserved_submission_cannot_release_permanent_lock(
         qq_id="20001",
         joined_at=1_000,
         eligible_until=2_000,
-    )
-    await database.get_or_create_challenge(
-        site_key="site",
-        newapi_user_id=100,
-        platform_id="adapter",
-        group_id="100",
-        qq_id="20001",
-        code="NAG-ABC234",
-        created_at=1_050,
-        expires_at=1_500,
     )
     redemption = await database.reserve_redemption(
         site_key="site",

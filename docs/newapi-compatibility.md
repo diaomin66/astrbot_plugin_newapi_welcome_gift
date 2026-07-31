@@ -18,7 +18,7 @@
 | `GET /api/status` | 读取 `quota_per_unit` 和额度显示模式 | 首版只接受 `quota_per_unit=500000`。 |
 | `GET /api/user/self` | 读取 PAT 所属管理员 | 必须是启用的管理员账号。 |
 | `GET /api/user/?p=N&page_size=100&sort_by=id&sort_order=asc` | 完整用户基线 | `total` 必须存在；完整页数和唯一 ID 数必须一致。 |
-| `GET /api/user/:id` | 领取用户详情和显示名验证 | 返回 ID 必须一致，只允许 `role=1,status=1`。 |
+| `GET /api/user/:id` | 领取用户详情校验 | 返回 ID 必须一致，只允许 `role=1,status=1`，并检查账号创建时间晚于站点基线。 |
 | `POST /api/user/manage` | 增量增加 quota | 固定使用 `action=add_quota,mode=add`，不覆盖原额度。 |
 | `GET /api/log/?type=3` | 不确定结果核对 | 严格匹配操作者、认证方式、目标、额度、时间和 request ID。 |
 
