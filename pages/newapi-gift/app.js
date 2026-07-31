@@ -1036,6 +1036,7 @@ function renderHealth() {
   renderLedger(elements.configurationDetails, [
     ["配置有效", formatBoolean(configuration.valid)],
     ["站点地址", configuration.base_url || "—"],
+    ["管理员用户 ID", configuration.admin_user_id || "未配置（最新版通常不需要）"],
     ["新人礼金额", formatAmount(configuration.gift_amount)],
     ["换算 Quota", formatNumber(configuration.gift_quota)],
     ["启用群白名单", (configuration.enabled_group_ids || []).join("、") || "—"],

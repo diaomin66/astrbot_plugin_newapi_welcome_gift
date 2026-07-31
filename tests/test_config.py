@@ -25,6 +25,7 @@ def test_valid_config_uses_decimal_quota() -> None:
 
     assert config.base_url == "https://example.com"
     assert config.admin_pat == "secret-token"
+    assert config.admin_user_id is None
     assert config.gift_amount == Decimal("0.01")
     assert config.gift_quota == 5_000
     assert config.enabled_group_ids == frozenset({"123", "456"})
@@ -100,5 +101,29 @@ def test_public_site_cannot_disable_tls_verification() -> None:
                 "gift_amount": "5",
                 "enabled_group_ids": ["123"],
                 "tls_verify": False,
+            }
+        )
+
+
+def test_optional_legacy_newapi_admin_user_id_is_validated() -> None:
+    config = GiftConfig.from_mapping(
+        {
+            "newapi_base_url": "https://newapi.example.com",
+            "newapi_admin_pat": "pat",
+            "newapi_admin_user_id": "90001",
+            "gift_amount": "5",
+            "enabled_group_ids": ["123"],
+        }
+    )
+    assert config.admin_user_id == 90001
+
+    with pytest.raises(ConfigError, match="newapi_admin_user_id"):
+        GiftConfig.from_mapping(
+            {
+                "newapi_base_url": "https://newapi.example.com",
+                "newapi_admin_pat": "pat",
+                "newapi_admin_user_id": "0",
+                "gift_amount": "5",
+                "enabled_group_ids": ["123"],
             }
         )

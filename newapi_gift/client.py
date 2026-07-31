@@ -49,21 +49,26 @@ class NewApiClient:
         base_url: str,
         admin_pat: str,
         *,
+        admin_user_id: int | None = None,
         verify_tls: bool = True,
         timeout_seconds: float = 10.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
+        self.configured_admin_user_id = admin_user_id
         self.admin_user_id: int | None = None
         self.quota_per_unit: int | None = None
         self.quota_display_type = ""
+        headers = {
+            "Authorization": f"Bearer {admin_pat}",
+            "Accept": "application/json",
+            "User-Agent": "astrbot-newapi-welcome-gift/1.0.2",
+        }
+        if admin_user_id is not None:
+            headers["New-Api-User"] = str(admin_user_id)
         self._client = httpx.AsyncClient(
             base_url=self.base_url,
-            headers={
-                "Authorization": f"Bearer {admin_pat}",
-                "Accept": "application/json",
-                "User-Agent": "astrbot-newapi-welcome-gift/1.0",
-            },
+            headers=headers,
             timeout=httpx.Timeout(timeout_seconds),
             verify=verify_tls,
             follow_redirects=False,
@@ -117,6 +122,14 @@ class NewApiClient:
             raise NewApiError("New API 当前 PAT 用户响应缺少必要字段。") from exc
         if admin_user_id <= 0 or role < 10 or status != 1:
             raise NewApiError("newapi_admin_pat 必须属于已启用的管理员账号。")
+        if (
+            self.configured_admin_user_id is not None
+            and admin_user_id != self.configured_admin_user_id
+        ):
+            raise NewApiError(
+                "newapi_admin_user_id 与管理员 PAT 所属用户 ID 不一致，"
+                "已拒绝继续请求。"
+            )
         self.admin_user_id = admin_user_id
         await self._get_user_page(page=1, page_size=1)
 
@@ -296,9 +309,19 @@ class NewApiClient:
         if not isinstance(payload, dict):
             raise NewApiError("New API 响应结构无效。")
         if not response.is_success or payload.get("success") is False:
-            raise NewApiRejectedError(
-                str(payload.get("message") or f"HTTP {response.status_code}")
+            message = str(
+                payload.get("message") or f"HTTP {response.status_code}"
             )
+            if (
+                self.configured_admin_user_id is None
+                and "new-api-user" in message.lower()
+            ):
+                raise NewApiError(
+                    "目标站点仍使用旧版 New API 鉴权，需要管理员用户 ID。"
+                    "请在插件配置中填写 newapi_admin_user_id，"
+                    "其值必须是管理员 PAT 所属账号的数字 ID。"
+                )
+            raise NewApiRejectedError(message)
         return payload
 
     @staticmethod

@@ -36,6 +36,7 @@ def test_page_frontend_is_read_only_and_covers_all_page_apis() -> None:
     assert "group_members" in script
     assert "permanent_locks" in script
     assert "groupSecurityDetails" in script
+    assert "admin_user_id" in script
     assert "uiTheme" in script
     assert "themeMode" in script
     assert "isDark" in script

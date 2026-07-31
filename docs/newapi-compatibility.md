@@ -30,6 +30,18 @@ Authorization: Bearer <管理员PAT>
 
 普通中转 `sk-` 密钥不接受。
 
+官方 2026-07-31 最新主线已经不再要求 `New-Api-User`。部分旧版或保留旧鉴权中间件的
+分支仍要求同时发送：
+
+```http
+Authorization: Bearer <管理员PAT>
+New-Api-User: <PAT所属管理员数字ID>
+```
+
+插件配置 `newapi_admin_user_id` 为可选项：最新版站点留空；返回
+`Unauthorized, New-Api-User header not provided` 的站点必须填写。插件读取
+`/api/user/self` 后还会校验响应 ID 与配置 ID 一致，防止 PAT 和用户 ID 错配。
+
 ## 额度请求
 
 ```json

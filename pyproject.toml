@@ -1,6 +1,6 @@
 [project]
 name = "astrbot-plugin-newapi-welcome-gift"
-version = "1.0.1"
+version = "1.0.2"
 description = "AstrBot QQ OneBot v11 New API welcome gift plugin"
 requires-python = ">=3.12"
 dependencies = [
