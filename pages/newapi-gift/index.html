@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>New API 新人礼 · 数据总账</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script src="/api/plugin/page/bridge-sdk.js"></script>
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <div class="ambient-grid" aria-hidden="true"></div>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand-block">
+          <div class="brand-mark" aria-hidden="true">
+            <span>NG</span>
+          </div>
+          <div>
+            <p class="eyebrow">NEW API / WELCOME GIFT LEDGER</p>
+            <h1>新人礼数据总账</h1>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <div id="serviceBadge" class="service-badge is-loading">
+            <span class="status-dot"></span>
+            <span id="serviceBadgeText">正在连接</span>
+          </div>
+          <span id="lastUpdated" class="last-updated">尚未刷新</span>
+          <button id="refreshButton" class="button button-primary" type="button">
+            <span aria-hidden="true">↻</span>
+            刷新全部
+          </button>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <aside class="sidebar" aria-label="数据视图导航">
+          <div class="sidebar-section">
+            <p class="sidebar-label">运营视图</p>
+            <nav class="nav-list">
+              <button class="nav-item is-active" data-view="overview" type="button">
+                <span class="nav-index">01</span>
+                <span>总览驾驶舱</span>
+              </button>
+              <button class="nav-item" data-view="health" type="button">
+                <span class="nav-index">02</span>
+                <span>配置与健康</span>
+              </button>
+            </nav>
+          </div>
+          <div class="sidebar-section">
+            <p class="sidebar-label">全量数据</p>
+            <nav class="nav-list">
+              <button class="nav-item" data-dataset="redemptions" type="button">
+                <span class="nav-index">03</span>
+                <span>发放明细</span>
+              </button>
+              <button class="nav-item" data-dataset="permanent_locks" type="button">
+                <span class="nav-index">04</span>
+                <span>永久锁账本</span>
+              </button>
+              <button class="nav-item" data-dataset="joins" type="button">
+                <span class="nav-index">05</span>
+                <span>新人资格</span>
+              </button>
+              <button class="nav-item" data-dataset="group_baselines" type="button">
+                <span class="nav-index">06</span>
+                <span>群基线状态</span>
+              </button>
+              <button class="nav-item" data-dataset="group_members" type="button">
+                <span class="nav-index">07</span>
+                <span>初始群成员</span>
+              </button>
+              <button class="nav-item" data-dataset="baseline" type="button">
+                <span class="nav-index">08</span>
+                <span>New API 基线</span>
+              </button>
+              <button class="nav-item" data-dataset="challenges" type="button">
+                <span class="nav-index">09</span>
+                <span>验证任务</span>
+              </button>
+              <button class="nav-item" data-dataset="audit" type="button">
+                <span class="nav-index">10</span>
+                <span>审计事件</span>
+              </button>
+              <button class="nav-item" data-dataset="backups" type="button">
+                <span class="nav-index">11</span>
+                <span>备份记录</span>
+              </button>
+              <button class="nav-item" data-dataset="sites" type="button">
+                <span class="nav-index">12</span>
+                <span>站点档案</span>
+              </button>
+            </nav>
+          </div>
+          <div class="privacy-note">
+            <span class="privacy-icon" aria-hidden="true">◈</span>
+            <div>
+              <strong>只读安全视图</strong>
+              <p>PAT 与显示名验证码不会进入页面或导出文件。</p>
+            </div>
+          </div>
+        </aside>
+
+        <main class="main-content">
+          <section id="overviewView" class="view-panel">
+            <div class="hero-grid">
+              <article class="hero-card">
+                <div class="hero-card-copy">
+                  <p class="section-kicker">LIVE OPERATIONS</p>
+                  <h2 id="heroTitle">正在读取新人礼运行状态</h2>
+                  <p id="heroDescription">
+                    数据来自插件 SQLite、New API 管理接口与备份记录。
+                  </p>
+                </div>
+                <div class="hero-orbit" aria-hidden="true">
+                  <div class="orbit-ring orbit-ring-one"></div>
+                  <div class="orbit-ring orbit-ring-two"></div>
+                  <div id="heroOrbitValue" class="orbit-value">—</div>
+                  <span>累计成功</span>
+                </div>
+              </article>
+              <article class="status-card">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-kicker">STATUS DISTRIBUTION</p>
+                    <h3>发放状态构成</h3>
+                  </div>
+                  <span id="statusTotal" class="mono-label">0 RECORDS</span>
+                </div>
+                <div class="status-chart-wrap">
+                  <div id="statusRing" class="status-ring">
+                    <div>
+                      <strong id="statusRingValue">0%</strong>
+                      <span>成功率</span>
+                    </div>
+                  </div>
+                  <div class="status-legend">
+                    <div>
+                      <span class="legend-dot granted"></span>
+                      <span>成功</span>
+                      <strong id="legendGranted">0</strong>
+                    </div>
+                    <div>
+                      <span class="legend-dot submitting"></span>
+                      <span>发放中</span>
+                      <strong id="legendSubmitting">0</strong>
+                    </div>
+                    <div>
+                      <span class="legend-dot uncertain"></span>
+                      <span>待核对</span>
+                      <strong id="legendUncertain">0</strong>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            </div>
+
+            <div id="metricGrid" class="metric-grid" aria-live="polite"></div>
+
+            <div class="analytics-grid">
+              <article class="panel trend-panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-kicker">30-DAY PULSE</p>
+                    <h3>近 30 天入群与发放趋势</h3>
+                  </div>
+                  <div class="chart-legend">
+                    <span><i class="bar-key"></i>入群</span>
+                    <span><i class="line-key"></i>成功发放</span>
+                  </div>
+                </div>
+                <div id="trendChart" class="trend-chart">
+                  <div class="empty-state compact">等待趋势数据</div>
+                </div>
+              </article>
+
+              <article class="panel group-panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-kicker">GROUP COVERAGE</p>
+                    <h3>群维度分布</h3>
+                  </div>
+                  <span class="mono-label">ALL ENABLED GROUPS</span>
+                </div>
+                <div id="groupDistribution" class="group-distribution">
+                  <div class="empty-state compact">等待群统计</div>
+                </div>
+              </article>
+            </div>
+
+            <div class="activity-grid">
+              <article class="panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-kicker">LATEST GRANTS</p>
+                    <h3>最近发放记录</h3>
+                  </div>
+                  <button class="text-button" data-open-dataset="redemptions" type="button">
+                    查看全部 →
+                  </button>
+                </div>
+                <div id="recentRedemptions" class="activity-list"></div>
+              </article>
+              <article class="panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-kicker">AUDIT STREAM</p>
+                    <h3>最近审计事件</h3>
+                  </div>
+                  <button class="text-button" data-open-dataset="audit" type="button">
+                    查看全部 →
+                  </button>
+                </div>
+                <div id="recentAudit" class="activity-list"></div>
+              </article>
+            </div>
+          </section>
+
+          <section id="healthView" class="view-panel" hidden>
+            <div class="view-heading">
+              <div>
+                <p class="section-kicker">SYSTEM INVENTORY</p>
+                <h2>配置、连接、数据库与恢复健康</h2>
+                <p>完整展示当前可运行状态；安全密钥永不返回到浏览器。</p>
+              </div>
+            </div>
+            <div id="healthSummary" class="health-summary"></div>
+            <div class="health-columns">
+              <article class="panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-kicker">SAFE CONFIG SNAPSHOT</p>
+                    <h3>当前配置</h3>
+                  </div>
+                </div>
+                <dl id="configurationDetails" class="detail-ledger"></dl>
+              </article>
+              <article class="panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-kicker">SQLITE HEALTH</p>
+                    <h3>数据库状态</h3>
+                  </div>
+                </div>
+                <dl id="databaseDetails" class="detail-ledger"></dl>
+              </article>
+              <article class="panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-kicker">GROUP BASELINE GUARD</p>
+                    <h3>群成员永久基线</h3>
+                  </div>
+                  <button class="text-button" data-open-dataset="group_members" type="button">
+                    查看禁领名单 →
+                  </button>
+                </div>
+                <dl id="groupSecurityDetails" class="detail-ledger"></dl>
+              </article>
+              <article class="panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-kicker">RESTORE READINESS</p>
+                    <h3>备份与恢复</h3>
+                  </div>
+                </div>
+                <dl id="backupDetails" class="detail-ledger"></dl>
+              </article>
+            </div>
+            <article class="panel backup-inventory-panel">
+              <div class="card-heading">
+                <div>
+                  <p class="section-kicker">VERIFIED BACKUP INVENTORY</p>
+                  <h3>全部备份文件校验清单</h3>
+                </div>
+              </div>
+              <div id="backupInventory" class="backup-inventory" aria-live="polite"></div>
+            </article>
+            <article class="panel site-history-panel">
+              <div class="card-heading">
+                <div>
+                  <p class="section-kicker">SITE HISTORY</p>
+                  <h3>站点档案摘要</h3>
+                </div>
+                <button class="text-button" data-open-dataset="sites" type="button">
+                  查看完整档案 →
+                </button>
+              </div>
+              <div id="siteHistory" class="site-history"></div>
+            </article>
+          </section>
+
+          <section id="tableView" class="view-panel" hidden>
+            <div class="view-heading table-heading">
+              <div>
+                <p id="datasetKicker" class="section-kicker">FULL DATASET</p>
+                <h2 id="datasetTitle">发放明细</h2>
+                <p id="datasetDescription">查看所有领取与发放状态。</p>
+              </div>
+              <button id="exportButton" class="button button-secondary" type="button">
+                <span aria-hidden="true">⇩</span>
+                导出当前筛选 CSV
+              </button>
+            </div>
+
+            <form id="filterForm" class="filter-panel">
+              <label class="filter-field filter-search">
+                <span>全文搜索</span>
+                <input id="filterQuery" name="q" type="search" placeholder="ID、QQ、群号、状态或说明" />
+              </label>
+              <label class="filter-field" data-filter="status">
+                <span>发放状态</span>
+                <select id="filterStatus" name="status">
+                  <option value="">全部状态</option>
+                  <option value="granted">成功</option>
+                  <option value="submitting">发放中</option>
+                  <option value="uncertain">待核对</option>
+                  <option value="manual_not_received_locked">人工未到账·永久锁定</option>
+                  <option value="rejected">明确拒绝</option>
+                </select>
+              </label>
+              <label class="filter-field" data-filter="state">
+                <span>有效状态</span>
+                <select id="filterState" name="state">
+                  <option value="">全部状态</option>
+                  <option value="active">有效</option>
+                  <option value="expired">已过期</option>
+                </select>
+              </label>
+              <label class="filter-field" data-filter="welcome">
+                <span>欢迎消息</span>
+                <select id="filterWelcome" name="welcome">
+                  <option value="">全部</option>
+                  <option value="sent">已发送</option>
+                  <option value="pending">未发送</option>
+                </select>
+              </label>
+              <label class="filter-field" data-filter="kind">
+                <span>事件 / 备份类型</span>
+                <input id="filterKind" name="kind" type="text" placeholder="例如 quota_granted" />
+              </label>
+              <label class="filter-field" data-filter="success">
+                <span>备份结果</span>
+                <select id="filterSuccess" name="success">
+                  <option value="">全部</option>
+                  <option value="1">成功</option>
+                  <option value="0">失败</option>
+                </select>
+              </label>
+              <label class="filter-field" data-filter="group_id">
+                <span>群号</span>
+                <input id="filterGroup" name="group_id" inputmode="numeric" placeholder="QQ 群号" />
+              </label>
+              <label class="filter-field" data-filter="qq_id">
+                <span>QQ</span>
+                <input id="filterQq" name="qq_id" inputmode="numeric" placeholder="QQ 号" />
+              </label>
+              <label class="filter-field" data-filter="newapi_user_id">
+                <span>New API ID</span>
+                <input id="filterNewApiId" name="newapi_user_id" inputmode="numeric" placeholder="数字 ID" />
+              </label>
+              <label class="filter-field" data-filter="platform_id">
+                <span>平台实例</span>
+                <input id="filterPlatform" name="platform_id" type="text" placeholder="AstrBot 平台实例 ID" />
+              </label>
+              <label class="filter-field" data-filter="site_key">
+                <span>站点指纹</span>
+                <input id="filterSiteKey" name="site_key" type="text" placeholder="完整站点指纹" />
+              </label>
+              <label class="filter-field" data-filter="base_url">
+                <span>站点地址</span>
+                <input id="filterBaseUrl" name="base_url" type="url" placeholder="https://newapi.example.com" />
+              </label>
+              <label class="filter-field" data-filter="lock_token">
+                <span>永久锁标识</span>
+                <input id="filterLockToken" name="lock_token" type="text" placeholder="完整永久锁标识" />
+              </label>
+              <label class="filter-field" data-filter="amount_display">
+                <span>发放金额</span>
+                <input id="filterAmountDisplay" name="amount_display" inputmode="decimal" placeholder="例如 5" />
+              </label>
+              <label class="filter-field" data-filter="amount_quota">
+                <span>发放 Quota</span>
+                <input id="filterAmountQuota" name="amount_quota" inputmode="numeric" placeholder="例如 2500000" />
+              </label>
+              <label class="filter-field" data-filter="date">
+                <span>开始日期</span>
+                <input id="filterStart" name="start_date" type="date" />
+              </label>
+              <label class="filter-field" data-filter="date">
+                <span>结束日期</span>
+                <input id="filterEnd" name="end_date" type="date" />
+              </label>
+              <div class="filter-actions">
+                <button class="button button-primary" type="submit">应用筛选</button>
+                <button id="resetFilters" class="button button-ghost" type="button">清空</button>
+              </div>
+            </form>
+
+            <article class="panel table-panel">
+              <div class="table-meta">
+                <div>
+                  <strong id="tableTotal">0</strong>
+                  <span>条记录</span>
+                  <span id="activeFilterCount" class="filter-count">未筛选</span>
+                </div>
+                <label>
+                  每页
+                  <select id="pageSizeSelect">
+                    <option value="25">25</option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                    <option value="200">200</option>
+                  </select>
+                </label>
+              </div>
+              <div class="table-scroll">
+                <table>
+                  <thead id="dataTableHead"></thead>
+                  <tbody id="dataTableBody"></tbody>
+                </table>
+              </div>
+              <div class="pagination">
+                <button id="previousPage" class="button button-ghost" type="button">← 上一页</button>
+                <span id="pageIndicator">第 1 / 1 页</span>
+                <button id="nextPage" class="button button-ghost" type="button">下一页 →</button>
+              </div>
+            </article>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <div id="loadingOverlay" class="loading-overlay" hidden>
+      <div class="loader">
+        <span></span><span></span><span></span>
+      </div>
+      <p>正在同步数据总账</p>
+    </div>
+
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+    <dialog id="rowDialog" class="row-dialog" aria-labelledby="rowDialogTitle">
+      <div class="dialog-heading">
+        <div>
+          <p class="section-kicker">COMPLETE RECORD</p>
+          <h2 id="rowDialogTitle">记录详情</h2>
+        </div>
+        <button id="closeRowDialog" class="icon-button" type="button" aria-label="关闭">×</button>
+      </div>
+      <dl id="rowDialogContent" class="detail-ledger dialog-ledger"></dl>
+    </dialog>
+  </body>
+</html>

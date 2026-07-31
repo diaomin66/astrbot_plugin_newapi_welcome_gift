@@ -1,0 +1,77 @@
+{
+  "newapi_base_url": {
+    "description": "New API 站点根地址",
+    "type": "string",
+    "default": "",
+    "hint": "填写站点根地址，不要包含 /api；插件会规范化默认端口、IDNA 和尾部斜杠。公网地址必须使用 HTTPS。"
+  },
+  "newapi_admin_pat": {
+    "description": "New API 管理员系统访问令牌（PAT）",
+    "type": "string",
+    "default": "",
+    "hint": "必须使用管理员系统访问令牌，不接受普通 sk- 中转密钥。PAT 不写入业务数据库、Page 或日志；请在 AstrBot WebUI 中按密钥管理。"
+  },
+  "gift_amount": {
+    "description": "新人礼美元等值额度",
+    "type": "string",
+    "default": "5",
+    "hint": "使用十进制美元等值金额；仅在远端 quota_per_unit 为 500000 时发放，换算结果必须是正整数且不超过 SQLite int64。"
+  },
+  "enabled_group_ids": {
+    "description": "启用新人礼的 QQ 群白名单",
+    "type": "list",
+    "default": [],
+    "hint": "首次配置会采集所有群的当前成员并永久禁领；任一群快照失败时关闭领取。新增、移除后重新添加群会重新建立完整群配置基线。"
+  },
+  "claim_keyword": {
+    "description": "领取关键词",
+    "type": "string",
+    "default": "新人礼",
+    "hint": "用户命令：@机器人 新人礼 <New API ID>。"
+  },
+  "claim_window_days": {
+    "description": "入群后领取有效天数",
+    "type": "int",
+    "default": 7,
+    "slider": {
+      "min": 1,
+      "max": 30,
+      "step": 1
+    },
+    "hint": "同一 QQ 只使用插件观察到的首次有效入群时间，重复、退群重进或跨群入群不会延长领取期限。"
+  },
+  "verification_ttl_minutes": {
+    "description": "显示名验证码有效分钟数",
+    "type": "int",
+    "default": 10,
+    "slider": {
+      "min": 1,
+      "max": 60,
+      "step": 1
+    }
+  },
+  "welcome_template": {
+    "description": "入群欢迎内容",
+    "type": "text",
+    "default": "{at} 欢迎加入！请在 {deadline_days} 天内发送 @机器人 {keyword} <New API ID> 领取新人礼。",
+    "hint": "支持 {at}、{nickname}、{keyword}、{deadline_days}、{site_url}。缺少 {at} 时会自动前置 @。"
+  },
+  "external_backup_dir": {
+    "description": "外部备份目录",
+    "type": "string",
+    "default": "",
+    "hint": "建议使用独立磁盘、NAS 或同步目录；用于日备、永久月备和独立永久锁账本的外部安全副本。"
+  },
+  "backup_time": {
+    "description": "每日备份时间",
+    "type": "string",
+    "default": "03:00",
+    "hint": "服务器本地时间，格式 HH:MM。"
+  },
+  "tls_verify": {
+    "description": "校验 New API HTTPS 证书",
+    "type": "bool",
+    "default": true,
+    "hint": "默认开启；公网 HTTPS 地址禁止关闭证书校验。"
+  }
+}
