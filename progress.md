@@ -100,3 +100,47 @@
 - `tests/test_plugin_import.py`：新增 AstrBot 命名空间包加载回归测试。
 - `progress.md`：追加本次根因、修复和验证记录。
 - 回滚方式：执行 `git revert <本次修复提交哈希>`；若仅临时回退导入逻辑，可还原 `main.py`、`metadata.yaml`、`pyproject.toml` 并删除 `tests/test_plugin_import.py`。
+
+## 2026-07-31 - Task: 兼容旧版 New API 的 New-Api-User 鉴权头
+
+### What was done
+
+- 核对官方 New API `main` 当前提交 `8461e5339d483f3c0699fb009567be9cec25846d` 的认证文档：最新主线已不再要求 `New-Api-User`。
+- 根据实际错误 `Unauthorized, New-Api-User header not provided` 判定目标站点是旧版或保留旧鉴权中间件的分支。
+- 新增可选配置 `newapi_admin_user_id`；配置后所有 New API 请求自动发送 `New-Api-User: <管理员数字ID>`。
+- `/api/user/self` 返回的实际管理员 ID 必须与配置值一致，否则拒绝启动，防止 PAT 与用户 ID 错配。
+- 未配置该字段且上游返回旧鉴权错误时，插件给出明确中文提示，不再只显示英文上游异常。
+- Page 配置健康页展示该非敏感管理员用户 ID；PAT 仍不展示。
+- 版本升级为 `v1.0.2`。
+
+### Testing
+
+- `python -m pytest tests\test_config.py tests\test_client.py tests\test_page_api.py tests\test_page_frontend.py tests\test_plugin_import.py -q`：44 项通过。
+- `python -m pytest -q`：全量回归通过。
+- 覆盖旧版请求头发送、缺失请求头提示、管理员 ID 不匹配拒绝、可选配置合法性。
+- `python -m ruff check .`：通过。
+- `node --check pages\newapi-gift\app.js`：通过。
+- `python -m json.tool _conf_schema.json`：通过。
+- 使用真实 AstrBot 4.26.8 命名空间包路径导入插件：通过。
+
+### Notes
+
+- `newapi_gift/config.py`：解析可选旧版管理员用户 ID并限制 SQLite int64 范围。
+- `newapi_gift/client.py`：发送 `New-Api-User`、校验 PAT 所属 ID并转换旧版错误提示。
+- `main.py`：将旧版管理员用户 ID传入 New API 客户端并升级插件版本。
+- `newapi_gift/page_api.py`：返回非敏感管理员用户 ID供健康页展示。
+- `_conf_schema.json`：新增 `newapi_admin_user_id` 配置及中文说明。
+- `pages/newapi-gift/app.js`：健康页展示兼容配置状态。
+- `README.md`：补充旧版鉴权配置说明。
+- `docs/architecture.md`：补充启动阶段旧版 ID校验。
+- `docs/newapi-compatibility.md`：补充最新主线与旧版鉴权差异。
+- `docs/operations.md`：补充 `New-Api-User header not provided` 故障处理。
+- `docs/page.md`：补充管理员用户 ID展示说明。
+- `docs/security.md`：补充 PAT 与旧版管理员 ID一致性约束。
+- `tests/test_config.py`：新增旧版 ID配置校验测试。
+- `tests/test_client.py`：新增请求头、旧版错误和 ID错配测试。
+- `tests/test_page_frontend.py`：新增健康页字段覆盖断言。
+- `tests/test_plugin_import.py`：更新 v1.0.2版本断言。
+- `pyproject.toml`、`metadata.yaml`：版本更新为 1.0.2。
+- `progress.md`：追加本轮兼容性修复记录。
+- 回滚方式：执行 `git revert <本轮提交哈希>`；旧版站点如回滚，需恢复原先的手工请求头兼容方式。

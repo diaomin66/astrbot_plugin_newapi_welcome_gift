@@ -81,6 +81,7 @@
 ## 敏感信息保护
 
 - PAT 仅保存在 AstrBot 密钥配置。
+- 旧版 `New-Api-User` 管理员 ID 不是凭据，但必须与 `/api/user/self` 返回的 PAT 所属 ID 一致，否则拒绝启动。
 - 所有异常在回复、写库、日志和 Page 输出前统一脱敏。
 - 识别 Bearer、Basic、Authorization、token、secret、password、cookie、session、JWT 等常见形式。
 - 显示名验证码按模式统一隐藏。

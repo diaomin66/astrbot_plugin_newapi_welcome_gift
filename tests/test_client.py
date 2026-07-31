@@ -110,6 +110,62 @@ async def test_add_quota_uses_atomic_increment_payload() -> None:
 
 
 @pytest.mark.asyncio
+async def test_legacy_admin_user_header_is_sent_when_configured() -> None:
+    captured: dict[str, str] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["newapi_user"] = request.headers["New-Api-User"]
+        return httpx.Response(200, json={"success": True, "message": ""})
+
+    client = NewApiClient(
+        "https://newapi.example.com",
+        "pat",
+        admin_user_id=90001,
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        await client.add_quota(123, 2_500_000)
+    finally:
+        await client.close()
+
+    assert captured == {"newapi_user": "90001"}
+
+
+@pytest.mark.asyncio
+async def test_legacy_header_error_explains_required_config() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/status":
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "data": {
+                        "quota_per_unit": 500_000,
+                        "quota_display_type": "USD",
+                    },
+                },
+            )
+        return httpx.Response(
+            401,
+            json={
+                "success": False,
+                "message": "Unauthorized, New-Api-User header not provided",
+            },
+        )
+
+    client = NewApiClient(
+        "https://newapi.example.com",
+        "pat",
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        with pytest.raises(NewApiError, match="newapi_admin_user_id"):
+            await client.healthcheck()
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
 async def test_success_false_is_ambiguous_for_quota_mutation() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"success": False, "message": "denied"})
@@ -208,6 +264,49 @@ async def test_healthcheck_records_authenticated_admin_identity() -> None:
         assert client.admin_user_id == 90001
         assert client.quota_per_unit == 500_000
         assert client.quota_display_type == "USD"
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_healthcheck_rejects_mismatched_configured_admin_user_id() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/status":
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "data": {
+                        "quota_per_unit": 500_000,
+                        "quota_display_type": "USD",
+                    },
+                },
+            )
+        if request.url.path == "/api/user/self":
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "data": {"id": 90001, "role": 10, "status": 1},
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "data": {"page": 1, "page_size": 1, "total": 0, "items": []},
+            },
+        )
+
+    client = NewApiClient(
+        "https://newapi.example.com",
+        "pat",
+        admin_user_id=90002,
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        with pytest.raises(NewApiError, match="不一致"):
+            await client.healthcheck()
     finally:
         await client.close()
 

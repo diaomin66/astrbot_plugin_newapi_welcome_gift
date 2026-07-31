@@ -683,6 +683,7 @@ class GiftPageApi:
         return {
             "valid": True,
             "base_url": config.base_url,
+            "admin_user_id": config.admin_user_id,
             "gift_amount": format(config.gift_amount.normalize(), "f"),
             "gift_quota": config.gift_quota,
             "enabled_group_ids": sorted(config.enabled_group_ids),

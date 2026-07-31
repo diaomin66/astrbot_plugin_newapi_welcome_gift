@@ -44,6 +44,18 @@ def _positive_int(value: Any, name: str, default: int, maximum: int) -> int:
     return result
 
 
+def _optional_positive_int(value: Any, name: str, maximum: int) -> int | None:
+    if value in (None, ""):
+        return None
+    try:
+        result = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"{name} 必须是整数。") from exc
+    if result < 1 or result > maximum:
+        raise ConfigError(f"{name} 必须在 1 到 {maximum} 之间。")
+    return result
+
+
 def normalize_base_url(value: Any) -> str:
     raw = str(value or "").strip()
     if not raw:
@@ -147,6 +159,7 @@ def parse_gift_amount(value: Any) -> tuple[Decimal, int]:
 class GiftConfig:
     base_url: str
     admin_pat: str
+    admin_user_id: int | None
     gift_amount: Decimal
     gift_quota: int
     enabled_group_ids: frozenset[str]
@@ -174,6 +187,11 @@ class GiftConfig:
         if not admin_pat:
             raise ConfigError("newapi_admin_pat 无效。")
 
+        admin_user_id = _optional_positive_int(
+            mapping.get("newapi_admin_user_id"),
+            "newapi_admin_user_id",
+            SQLITE_INT64_MAX,
+        )
         amount, quota = parse_gift_amount(mapping.get("gift_amount"))
         keyword = str(mapping.get("claim_keyword") or "新人礼").strip()
         if not keyword or len(keyword) > 32:
@@ -190,6 +208,7 @@ class GiftConfig:
         return cls(
             base_url=base_url,
             admin_pat=admin_pat,
+            admin_user_id=admin_user_id,
             gift_amount=amount,
             gift_quota=quota,
             enabled_group_ids=parse_group_ids(mapping.get("enabled_group_ids")),

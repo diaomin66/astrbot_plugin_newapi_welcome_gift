@@ -58,7 +58,7 @@ else:
     from newapi_gift.service import GiftService
 
 PLUGIN_NAME = "astrbot_plugin_newapi_welcome_gift"
-PLUGIN_VERSION = "1.0.1"
+PLUGIN_VERSION = "1.0.2"
 SITE_SWITCH_CONFIRMATION = "确认切换"
 GROUP_BASELINE_RETRY_SECONDS = 60
 NOTICE_MAX_CLOCK_SKEW_SECONDS = 300
@@ -131,6 +131,7 @@ class NewApiWelcomeGiftPlugin(Star):
         self.client = NewApiClient(
             self.config.base_url,
             self.config.admin_pat,
+            admin_user_id=self.config.admin_user_id,
             verify_tls=self.config.tls_verify,
         )
         self.service = GiftService(

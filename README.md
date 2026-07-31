@@ -60,6 +60,7 @@
 | --- | --- |
 | `newapi_base_url` | New API 根地址；自动去除 `/api`，规范化 IDNA、默认端口和尾部斜杠。 |
 | `newapi_admin_pat` | 管理员系统访问令牌；拒绝普通 `sk-` 中转密钥。 |
+| `newapi_admin_user_id` | 可选。仅旧版或旧鉴权分支需要；出现 `New-Api-User header not provided` 时填写 PAT 所属管理员的数字用户 ID。 |
 | `gift_amount` | 十进制美元等值金额；按 `500000 quota / 单位` 精确换算。 |
 | `enabled_group_ids` | QQ 群白名单；新增或更换群配置后，群成员基线完成前关闭领取。 |
 | `claim_keyword` | 领取关键词，默认“新人礼”。 |

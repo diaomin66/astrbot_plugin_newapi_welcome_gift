@@ -11,6 +11,12 @@
     "default": "",
     "hint": "必须使用管理员系统访问令牌，不接受普通 sk- 中转密钥。PAT 不写入业务数据库、Page 或日志；请在 AstrBot WebUI 中按密钥管理。"
   },
+  "newapi_admin_user_id": {
+    "description": "旧版 New API 管理员用户 ID（可选）",
+    "type": "string",
+    "default": "",
+    "hint": "如果站点返回 Unauthorized, New-Api-User header not provided，请填写管理员 PAT 所属的数字用户 ID；最新版 New API 通常不需要。插件会校验该 ID 与 PAT 实际所属用户一致。"
+  },
   "gift_amount": {
     "description": "新人礼美元等值额度",
     "type": "string",
