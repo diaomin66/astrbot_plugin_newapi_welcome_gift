@@ -161,11 +161,18 @@ async def _request_member_page(
                 )
             except TypeError:
                 # 兼容少数旧 SDK 使用 after 参数的本地封装。
-                return await direct(
-                    group_openid=group_openid,
-                    after=after,
-                    limit=GROUP_PAGE_SIZE,
-                )
+                try:
+                    return await direct(
+                        group_openid=group_openid,
+                        after=after,
+                        limit=GROUP_PAGE_SIZE,
+                    )
+                except Exception as exc:
+                    if not _is_method_error(exc):
+                        raise
+            except Exception as exc:
+                if not _is_method_error(exc):
+                    raise
         try:
             from botpy.http import Route
         except ImportError as exc:
@@ -176,14 +183,28 @@ async def _request_member_page(
         request_method = getattr(http, "request", None)
         if not callable(request_method):
             raise GroupBaselineError("QQ 官方机器人客户端不支持群成员 API。")
-        route = Route(
+        # 当前白名单服务实际接受 GET；旧版内邀接口曾使用 POST。
+        get_route = Route(
+            "GET",
+            "/v2/groups/{group_openid}/members",
+            group_openid=group_openid,
+        )
+        try:
+            return await request_method(
+                get_route,
+                params={"start_index": int(after), "limit": GROUP_PAGE_SIZE},
+            )
+        except Exception as exc:
+            if not _is_method_error(exc):
+                raise
+        post_route = Route(
             "POST",
             "/v2/groups/{group_openid}/members",
             group_openid=group_openid,
         )
         return await request_method(
-            route,
-            json={"start_index": int(after), "limit": 500},
+            post_route,
+            json={"start_index": int(after), "limit": GROUP_PAGE_SIZE},
         )
 
     try:
@@ -248,3 +269,24 @@ def _member_openid(value: Any) -> str:
             or getattr(value, "id", None)
         )
     return str(raw or "").strip()
+
+
+def _is_method_error(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return any(
+        marker in text
+        for marker in (
+            "请求方法非法",
+            "method not allowed",
+            "invalid method",
+            "http 405",
+            "status code: 405",
+            "405 method",
+            "http 404",
+            "status code: 404",
+            "404 not found",
+            "route not found",
+            "接口不存在",
+            "资源不存在",
+        )
+    )

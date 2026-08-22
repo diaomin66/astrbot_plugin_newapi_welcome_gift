@@ -6,7 +6,8 @@
 2. 站点为 HTTPS，公网证书可正常校验。
 3. AstrBot 已连接一个 QQ 官方机器人 WebSocket 或统一 Webhook 实例。
 4. 机器人已加入所有白名单群，并在 QQ 开放平台启用群消息、群成员事件（`GROUP_MEMBER_EVENT`）；如目标账号具备群管理权限，插件会调用：
-   - `POST /v2/groups/{group_openid}/members`
+   - `GET /v2/groups/{group_openid}/members?start_index=0&limit=500`（当前白名单服务）
+   - 旧版内邀服务兼容 `POST /v2/groups/{group_openid}/members`
    - `GROUP_ADD_ROBOT`
    - `GROUP_DEL_ROBOT`
    - `GROUP_MSG_RECEIVE`
@@ -56,6 +57,11 @@ Page“配置与健康”会显示群基线错误。检查：
 - 群 OpenID、机器人 AppID 或平台实例是否变化。
 
 修复连接后重载插件。基线完整提交前领取始终关闭。
+
+如果日志出现“群成员 API 调用失败：请求方法非法”，说明目标 QQ 应用没有开放当前成员列表接口，
+或目标服务仍使用旧版方法。插件会先尝试当前 `GET` 查询参数，再仅在明确方法错误时尝试旧版 `POST`；
+两种方法都失败时不会用群人数或入群申请列表冒充完整成员名单，领取继续保持全局锁定。请为应用申请群成员列表白名单权限，
+然后重启 AstrBot 重新建立双次稳定基线。
 
 ## 待核对记录
 
