@@ -21,16 +21,17 @@ def test_page_entry_loads_bridge_before_application_script() -> None:
     assert 'data-dataset="audit"' in html
     assert 'data-dataset="backups"' in html
     assert 'data-dataset="sites"' in html
+    assert 'data-dataset="baseline_exemptions"' in html
 
 
-def test_page_frontend_is_read_only_and_covers_all_page_apis() -> None:
+def test_page_frontend_covers_read_and_controlled_admin_page_apis() -> None:
     script = (PAGE_DIR / "app.js").read_text(encoding="utf-8")
 
     assert 'apiGet("page/overview"' in script
     assert 'apiGet("page/table"' in script
     assert 'apiGet("page/export"' in script
-    assert "apiPost(" not in script
-    assert "bridge.apiPost" not in script
+    assert 'apiPost("page/admin-unlock"' in script
+    assert "bridge.apiPost" in script
     assert "window.AstrBotPluginPage" in script
     assert "group_baselines" in script
     assert "group_members" in script

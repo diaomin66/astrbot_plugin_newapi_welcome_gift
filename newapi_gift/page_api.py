@@ -32,6 +32,7 @@ PAGE_DATASETS = {
     "backups",
     "sites",
     "permanent_locks",
+    "baseline_exemptions",
 }
 PAGE_MAX_PAGE_SIZE = 200
 PAGE_EXPORT_MAX_ROWS = 50_000
@@ -161,6 +162,18 @@ EXPORT_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("amount_quota", "发放Quota"),
         ("submitted_at", "额度提交时间戳"),
         ("first_recorded_at", "锁账本首次记录时间戳"),
+    ],
+    "baseline_exemptions": [
+        ("id", "解锁记录ID"),
+        ("kind", "解锁类型"),
+        ("site_key", "站点指纹"),
+        ("platform_id", "平台实例"),
+        ("group_id", "群号"),
+        ("qq_id", "指定QQ"),
+        ("newapi_user_id", "New API ID"),
+        ("created_at", "解锁时间戳"),
+        ("operator", "操作人"),
+        ("reason", "解锁原因"),
     ],
 }
 
@@ -436,6 +449,43 @@ class GiftPageApi:
             "remote": remote,
         }
         return self._redact_payload(payload)
+
+    async def admin_unlock(
+        self,
+        payload: dict[str, Any],
+        *,
+        operator: str,
+    ) -> dict[str, Any]:
+        database = self._require_database()
+        if not isinstance(payload, dict):
+            raise PageRequestError("请求内容必须是 JSON 对象。")
+        if str(payload.get("confirmation") or "").strip() != "确认解锁":
+            raise PageRequestError("请输入确认词“确认解锁”后再执行。")
+        kind = str(payload.get("kind") or "").strip().lower()
+        if kind not in {"group_member", "newapi_user", "both"}:
+            raise PageRequestError("解锁类型只能是 group_member、newapi_user 或 both。")
+        config = self._config_provider()
+        try:
+            result = await database.admin_unlock_baseline(
+                kind=kind,
+                platform_id=str(payload.get("platform_id") or "").strip(),
+                group_id=str(payload.get("group_id") or "").strip(),
+                qq_id=str(payload.get("qq_id") or "").strip(),
+                newapi_user_id=payload.get("newapi_user_id"),
+                operator=operator,
+                reason=str(payload.get("reason") or "").strip(),
+                claim_window_days=int(
+                    payload.get("claim_window_days")
+                    or (config.claim_window_days if config else 7)
+                ),
+            )
+        except (TypeError, ValueError) as exc:
+            raise PageRequestError(self._safe_text(exc)) from exc
+        return self._redact_payload({
+            "success": True,
+            "message": "基线锁已解除，指定 QQ 已获得临时领取资格。",
+            "result": result,
+        })
 
     async def table(self, params: dict[str, Any]) -> dict[str, Any]:
         database = self._require_database()

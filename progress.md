@@ -295,3 +295,27 @@
 
 - 回滚目标：`5ff672d`（PR5 前）。
 - 回滚方式：执行本次回滚提交的 `git revert <提交哈希>`；恢复官方机器人适配需重新引入 PR5 及其后续提交。
+
+## 2026-08-22 - Task: 增加 Page 基线解锁与指定 QQ 授权功能
+
+### What was done
+
+- Page 新增受 Dashboard 登录会话保护的“解除基线锁并指定 QQ”管理面板，支持群基线成员、New API 历史 ID以及同时解除两者。
+- 数据库升级到 Schema v5，新增 `baseline_exemptions` 永久解锁记录；解锁操作在单个 SQLite 写事务内删除当前基线行、更新基线计数、创建默认 7 天领取资格并追加管理员审计。
+- 后续站点/群基线刷新会读取解锁豁免，不会把已解除对象重新锁回；已有 `redemptions` 和独立永久锁账本不允许删除或重开。
+- Page 新增基线解锁记录数据集、筛选、分页、CSV 导出和总览统计；PAT、验证码和内部敏感字段继续递归脱敏。
+- 插件版本更新为 `1.2.0`，补齐 README、架构文档、Page 文档与测试。
+
+### Testing
+
+- `python -m pytest -q`：全量通过。
+- `python -m ruff check .`：通过。
+- `node --check pages\\newapi-gift\\app.js`：通过。
+- `python -m py_compile main.py` 与 `newapi_gift` 全部 Python 文件编译：通过。
+- `python -m json.tool _conf_schema.json`：通过。
+- `git diff --check`：通过。
+
+### Notes
+
+- 变更文件：`newapi_gift/database.py`、`newapi_gift/page_api.py`、`main.py`、`pages/newapi-gift/index.html`、`pages/newapi-gift/app.js`、`pages/newapi-gift/style.css`、`README.md`、`docs/architecture.md`、`docs/page.md`、`metadata.yaml`、`pyproject.toml`、`newapi_gift/client.py`、相关测试文件。
+- 回滚方式：执行 `git revert <本轮提交哈希>`；数据库会保留 Schema v5 数据，回滚代码前请先备份 `newapi_gift.db` 与永久锁账本。
