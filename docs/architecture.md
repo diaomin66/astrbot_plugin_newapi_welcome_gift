@@ -4,12 +4,12 @@
 
 - `main.py`：AstrBot 插件入口、生命周期、管理员命令、Page 路由和 OneBot 事件编排。
 - `newapi_gift/client.py`：New API 管理接口、管理员身份、额度单位和审计日志兼容。
-- `newapi_gift/database.py`：业务 SQLite、迁移、基线、资格、兑换锁、审计和 Page 聚合。
+- `newapi_gift/database.py`：业务 SQLite、迁移、基线、资格、受控基线解锁、兑换锁、审计和 Page 聚合。
 - `newapi_gift/safety_ledger.py`：独立永久领取锁账本及外部一致性副本。
 - `newapi_gift/service.py`：领取资格校验、预占、发放和核对。
 - `newapi_gift/onebot.py`：平台/机器人识别、群成员稳定快照和 notice 校验。
 - `newapi_gift/backup.py`：在线备份、SHA-256、SQLite/外键/安全不变量校验与轮换。
-- `newapi_gift/page_api.py`：只读统计、全量明细、递归脱敏和 CSV 导出。
+- `newapi_gift/page_api.py`：统计、全量明细、递归脱敏、CSV 导出和受保护基线解锁接口。
 - `pages/newapi-gift/`：AstrBot Dashboard Page。
 
 ## 启动顺序

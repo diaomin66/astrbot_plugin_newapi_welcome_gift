@@ -93,13 +93,17 @@
                 <span class="nav-index">12</span>
                 <span>站点档案</span>
               </button>
+              <button class="nav-item" data-dataset="baseline_exemptions" type="button">
+                <span class="nav-index">13</span>
+                <span>基线解锁记录</span>
+              </button>
             </nav>
           </div>
           <div class="privacy-note">
             <span class="privacy-icon" aria-hidden="true">◈</span>
             <div>
-              <strong>只读安全视图</strong>
-              <p>PAT 与升级前遗留验证码不会进入页面或导出文件。</p>
+              <strong>受控管理视图</strong>
+              <p>PAT 与验证码不会进入页面；解锁操作会写入审计。</p>
             </div>
           </div>
         </aside>
@@ -304,6 +308,54 @@
                 导出当前筛选 CSV
               </button>
             </div>
+
+            <article id="unlockPanel" class="panel unlock-panel">
+              <div class="card-heading">
+                <div>
+                  <p class="section-kicker">ADMINISTRATIVE OVERRIDE</p>
+                  <h3>解除基线锁并指定 QQ</h3>
+                  <p class="panel-note">仅当前 Dashboard 登录会话可用。已有领取记录不可删除；每次操作都会永久写入审计和解锁记录。</p>
+                </div>
+              </div>
+              <form id="unlockForm" class="unlock-form">
+                <label class="filter-field">
+                  <span>解除类型</span>
+                  <select id="unlockKind" name="kind">
+                    <option value="group_member">群基线成员</option>
+                    <option value="newapi_user">New API 历史 ID</option>
+                    <option value="both">群基线成员 + New API 历史 ID</option>
+                  </select>
+                </label>
+                <label class="filter-field">
+                  <span>平台实例</span>
+                  <input id="unlockPlatform" name="platform_id" required placeholder="例如 aiocqhttp" />
+                </label>
+                <label class="filter-field">
+                  <span>QQ群号</span>
+                  <input id="unlockGroup" name="group_id" inputmode="numeric" required placeholder="例如 910298223" />
+                </label>
+                <label class="filter-field">
+                  <span>指定 QQ 号</span>
+                  <input id="unlockQq" name="qq_id" inputmode="numeric" required placeholder="获得领取资格的 QQ" />
+                </label>
+                <label id="unlockNewApiField" class="filter-field" hidden>
+                  <span>New API ID</span>
+                  <input id="unlockNewApiId" name="newapi_user_id" inputmode="numeric" placeholder="要从历史基线删除的 ID" />
+                </label>
+                <label class="filter-field unlock-reason-field">
+                  <span>解锁原因（必填）</span>
+                  <input id="unlockReason" name="reason" required minlength="2" maxlength="500" placeholder="例如：人工复核确认该用户是新注册账号" />
+                </label>
+                <label class="filter-field">
+                  <span>确认词</span>
+                  <input id="unlockConfirmation" name="confirmation" required placeholder="输入 确认解锁" />
+                </label>
+                <div class="filter-actions unlock-actions">
+                  <button id="unlockSubmit" class="button button-danger" type="submit">执行解锁并授权</button>
+                  <span class="unlock-warning">执行后不可自动恢复为基线锁。</span>
+                </div>
+              </form>
+            </article>
 
             <form id="filterForm" class="filter-panel">
               <label class="filter-field filter-search">

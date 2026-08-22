@@ -1053,6 +1053,55 @@ select:focus {
   gap: 9px;
 }
 
+.unlock-panel {
+  margin-bottom: 18px;
+  border-color: color-mix(in srgb, var(--danger) 42%, var(--line));
+}
+
+.unlock-form {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.unlock-form .unlock-reason-field {
+  grid-column: span 2;
+}
+
+.unlock-actions {
+  grid-column: 1 / -1;
+  align-items: center;
+}
+
+.unlock-warning,
+.panel-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.button-danger {
+  border-color: var(--danger);
+  color: #fff;
+  background: var(--danger);
+}
+
+@media (max-width: 980px) {
+  .unlock-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .unlock-form {
+    grid-template-columns: 1fr;
+  }
+
+  .unlock-form .unlock-reason-field {
+    grid-column: auto;
+  }
+}
+
 .table-panel {
   padding: 0;
   overflow: hidden;

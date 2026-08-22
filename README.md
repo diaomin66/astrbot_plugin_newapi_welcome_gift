@@ -108,9 +108,9 @@ New API 增量额度接口。
 ## Page 数据中心
 
 Page 仅允许 AstrBot Dashboard 会话访问，Open API Key 会被拒绝，所有响应带
-`Cache-Control: no-store`。页面只提供只读 GET 接口。
+`Cache-Control: no-store`。统计接口为 GET；“基线解锁”是单独的受保护 POST 管理接口。
 
-可查看和导出以下 10 类全量数据：
+可查看和导出以下 11 类全量数据：
 
 1. 发放明细
 2. 独立永久锁账本
@@ -122,6 +122,12 @@ Page 仅允许 AstrBot Dashboard 会话访问，Open API Key 会被拒绝，所�
 8. 追加式审计事件
 9. 备份记录与文件校验
 10. 站点档案
+11. 基线解锁记录（指定 QQ、操作人、时间和原因）
+
+Page 的“解除基线锁并指定 QQ”面板支持群基线成员、New API 历史 ID，也支持同时解除两者。
+必须填写目标平台实例、QQ群号、指定 QQ、解锁原因和确认词“确认解锁”。操作在单个 SQLite
+写事务中完成：删除当前基线行、写入永久解锁记录、建立默认 7 天临时领取资格；已有领取锁
+永远不会被删除或重新开放。
 
 CSV 单次最多导出 50,000 行，并防护 Excel 公式注入。详见
 [docs/page.md](docs/page.md)。

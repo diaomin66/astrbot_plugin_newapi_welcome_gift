@@ -364,6 +364,49 @@ async def test_dashboard_csv_exports_all_filtered_rows(
 
 
 @pytest.mark.asyncio
+async def test_dashboard_admin_unlock_requires_confirmation_and_is_audited(
+    database: GiftDatabase,
+    config: GiftConfig,
+    tmp_path: Path,
+) -> None:
+    await seed_dashboard(database, tmp_path)
+    page_api = build_page_api(database=database, config=config, tmp_path=tmp_path)
+
+    with pytest.raises(ValueError, match="确认解锁"):
+        await page_api.admin_unlock(
+            {
+                "kind": "newapi_user",
+                "platform_id": "adapter",
+                "group_id": "10001",
+                "qq_id": "20004",
+                "newapi_user_id": "1",
+                "reason": "人工复核",
+            },
+            operator="dashboard-admin",
+        )
+
+    result = await page_api.admin_unlock(
+        {
+            "kind": "newapi_user",
+            "platform_id": "adapter",
+            "group_id": "10001",
+            "qq_id": "20004",
+            "newapi_user_id": "1",
+            "reason": "人工复核确认",
+            "confirmation": "确认解锁",
+        },
+        operator="dashboard-admin",
+    )
+    assert result["success"] is True
+    rows = await page_api.table(
+        {"dataset": "baseline_exemptions", "page": 1, "page_size": 10}
+    )
+    assert rows["total"] == 1
+    assert rows["items"][0]["qq_id"] == "20004"
+    assert rows["items"][0]["newapi_user_id"] == 1
+
+
+@pytest.mark.asyncio
 async def test_dashboard_final_boundary_redacts_secrets_everywhere(
     database: GiftDatabase,
     config: GiftConfig,

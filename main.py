@@ -58,7 +58,7 @@ else:
     from newapi_gift.service import GiftService
 
 PLUGIN_NAME = "astrbot_plugin_newapi_welcome_gift"
-PLUGIN_VERSION = "1.1.0"
+PLUGIN_VERSION = "1.2.0"
 SITE_SWITCH_CONFIRMATION = "确认切换"
 GROUP_BASELINE_RETRY_SECONDS = 60
 NOTICE_MAX_CLOCK_SKEW_SECONDS = 300
@@ -219,6 +219,12 @@ class NewApiWelcomeGiftPlugin(Star):
                 ["GET"],
                 "New API 新人礼筛选结果 CSV 导出",
             ),
+            (
+                "page/admin-unlock",
+                self.page_admin_unlock,
+                ["POST"],
+                "New API 新人礼管理员解除基线锁并授权",
+            ),
         )
         for endpoint, handler, methods, description in routes:
             path = f"/{PLUGIN_NAME}/{endpoint}"
@@ -290,6 +296,25 @@ class NewApiWelcomeGiftPlugin(Star):
     async def page_export(self):
         params = dict(request.query.items())
         return await self._page_json(lambda: self.page_api.export(params))
+
+    async def page_admin_unlock(self):
+        username = str(request.username or "").strip()
+
+        async def callback():
+            try:
+                payload = await request.json(default={})
+            except TypeError:
+                try:
+                    payload = await request.json()
+                except Exception:
+                    payload = {}
+            except Exception:
+                payload = {}
+            if not isinstance(payload, dict):
+                payload = {}
+            return await self.page_api.admin_unlock(payload, operator=username)
+
+        return await self._page_json(callback)
 
     @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE)
     async def handle_group_event(self, event: AstrMessageEvent):

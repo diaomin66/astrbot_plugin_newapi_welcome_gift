@@ -181,6 +181,22 @@ const DATASETS = {
       ["site_key", "站点指纹", "fingerprint"],
     ],
   },
+  baseline_exemptions: {
+    title: "基线解锁记录",
+    kicker: "ADMIN OVERRIDE AUDIT",
+    description: "查看所有从群成员或 New API 历史基线中解除的记录，以及指定 QQ、操作人和原因。",
+    filters: ["kind", "site_key", "group_id", "qq_id", "newapi_user_id", "date"],
+    columns: [
+      ["id", "记录", "mono"],
+      ["kind", "类型", "status"],
+      ["qq_id", "指定 QQ", "mono"],
+      ["newapi_user_id", "New API ID", "mono"],
+      ["group_id", "群号", "mono"],
+      ["created_at", "解锁时间", "date"],
+      ["operator", "操作人", "text"],
+      ["reason", "解锁原因", "text"],
+    ],
+  },
 };
 
 const FIELD_LABELS = {
@@ -236,6 +252,8 @@ const FIELD_LABELS = {
   local_exists: "本地文件存在",
   external_exists: "外部文件存在",
   checksum_file_exists: "校验文件存在",
+  operator: "操作人",
+  reason: "解锁原因",
   redemptions: "领取记录数",
   granted: "成功发放数",
   submitting: "发放中数量",
@@ -326,6 +344,12 @@ const elements = {
   rowDialogTitle: document.getElementById("rowDialogTitle"),
   rowDialogContent: document.getElementById("rowDialogContent"),
   closeRowDialog: document.getElementById("closeRowDialog"),
+  unlockPanel: document.getElementById("unlockPanel"),
+  unlockForm: document.getElementById("unlockForm"),
+  unlockKind: document.getElementById("unlockKind"),
+  unlockNewApiField: document.getElementById("unlockNewApiField"),
+  unlockNewApiId: document.getElementById("unlockNewApiId"),
+  unlockSubmit: document.getElementById("unlockSubmit"),
 };
 
 function normalizeThemeHint(value) {
@@ -421,6 +445,18 @@ async function apiGet(endpoint, params = {}) {
     bridge.apiGet(endpoint, params),
     REQUEST_TIMEOUT_MS,
     "读取插件数据超时，请检查 AstrBot 与数据库状态。",
+  );
+  return normalizeBridgeResult(result);
+}
+
+async function apiPost(endpoint, payload = {}) {
+  if (!bridge || typeof bridge.apiPost !== "function") {
+    throw new Error("AstrBot Page 写入桥接不可用，请刷新 AstrBot WebUI。 ");
+  }
+  const result = await withTimeout(
+    bridge.apiPost(endpoint, payload),
+    REQUEST_TIMEOUT_MS,
+    "管理操作超时，请检查 AstrBot 与数据库状态。",
   );
   return normalizeBridgeResult(result);
 }
@@ -634,6 +670,12 @@ function renderMetrics(overview) {
       value: formatNumber(groupSecurity.unique_members),
       note: `${formatNumber(groupSecurity.member_rows)} 条跨群永久禁领记录`,
       color: "var(--danger)",
+    },
+    {
+      label: "基线解锁",
+      value: formatNumber(counts.baseline_exemptions),
+      note: `${formatNumber(counts.group_member_exemptions)} 个 QQ · ${formatNumber(counts.newapi_user_exemptions)} 个 New API ID`,
+      color: "var(--amber)",
     },
     {
       label: "群基线完成",
@@ -1225,6 +1267,14 @@ function configureDataset() {
   renderTableHeader(config.columns);
 }
 
+function updateUnlockForm() {
+  const isNewApi = ["newapi_user", "both"].includes(elements.unlockKind.value);
+  elements.unlockNewApiField.hidden = !isNewApi;
+  elements.unlockNewApiId.disabled = !isNewApi;
+  elements.unlockNewApiId.required = isNewApi;
+  if (!isNewApi) elements.unlockNewApiId.value = "";
+}
+
 function updateFilterVisibility(activeFilters) {
   const active = new Set(activeFilters);
   document.querySelectorAll("[data-filter]").forEach((label) => {
@@ -1472,7 +1522,30 @@ async function exportCurrent() {
   }
 }
 
+async function submitUnlock(event) {
+  event.preventDefault();
+  const formData = new FormData(elements.unlockForm);
+  const payload = Object.fromEntries(formData.entries());
+  if (!["newapi_user", "both"].includes(payload.kind)) {
+    delete payload.newapi_user_id;
+  }
+  elements.unlockSubmit.disabled = true;
+  try {
+    const result = await apiPost("page/admin-unlock", payload);
+    showToast(result.message || "解锁完成，指定 QQ 已获得领取资格。", "success");
+    elements.unlockForm.reset();
+    updateUnlockForm();
+    await loadOverview(true);
+    if (state.currentView === "table") await loadTable();
+  } catch (error) {
+    showToast(error.message || "解锁失败，未修改数据库。", "error");
+  } finally {
+    elements.unlockSubmit.disabled = false;
+  }
+}
+
 function bindEvents() {
+  updateUnlockForm();
   document.querySelectorAll(".nav-item").forEach((button) => {
     button.addEventListener("click", () => {
       if (button.dataset.view) {
@@ -1499,6 +1572,8 @@ function bindEvents() {
 
   elements.refreshButton.addEventListener("click", refreshAll);
   elements.exportButton.addEventListener("click", exportCurrent);
+  elements.unlockKind.addEventListener("change", updateUnlockForm);
+  elements.unlockForm.addEventListener("submit", submitUnlock);
   elements.filterForm.addEventListener("submit", (event) => {
     event.preventDefault();
     state.filters = collectFilters();

@@ -219,3 +219,91 @@ async def test_reserved_submission_cannot_release_permanent_lock(
             message="denied",
         )
     assert await database.get_redemption(redemption.redemption_id) is not None
+
+
+@pytest.mark.asyncio
+async def test_admin_unlock_removes_baselines_persists_exemptions_and_grants_qq(
+    database: GiftDatabase,
+) -> None:
+    await database.initialize_site(
+        site_key="site",
+        base_url="https://example.com",
+        user_ids=[10, 11],
+        captured_at=100,
+    )
+    first_fingerprint = await activate_group_security(
+        database,
+        groups=frozenset({"100"}),
+        bot_self_id="90001",
+        captured_at=100,
+        snapshots={"100": ["20001", "99999"]},
+    )
+
+    result = await database.admin_unlock_baseline(
+        kind="both",
+        platform_id="adapter",
+        group_id="100",
+        qq_id="20001",
+        newapi_user_id=10,
+        operator="dashboard-admin",
+        reason="人工复核确认是新注册账号",
+        claim_window_days=7,
+        unlocked_at=200,
+    )
+    assert result["group_removed"] == 1
+    assert result["newapi_removed"] == 1
+    assert not await database.is_group_baseline_member("20001")
+    assert not await database.is_baseline_user("site", 10)
+    join = await database.get_valid_join(
+        platform_id="adapter",
+        group_id="100",
+        qq_id="20001",
+        now=300,
+    )
+    assert join is not None
+
+    replaced = await database.initialize_site(
+        site_key="site",
+        base_url="https://example.com",
+        user_ids=[10, 11],
+        captured_at=400,
+        replace=True,
+    )
+    assert replaced.baseline_count == 1
+    assert not await database.is_baseline_user("site", 10)
+    assert await database.is_baseline_user("site", 11)
+
+    refreshed_fingerprint = await activate_group_security(
+        database,
+        groups=frozenset({"100"}),
+        bot_self_id="90002",
+        captured_at=500,
+        snapshots={"100": ["20001", "99999"]},
+    )
+    assert refreshed_fingerprint != first_fingerprint
+    assert not await database.is_group_baseline_member("20001")
+
+    redemption = await database.reserve_redemption(
+        site_key="site",
+        newapi_user_id=10,
+        platform_id="adapter",
+        group_id="100",
+        qq_id="20001",
+        amount_display="5",
+        amount_quota=2_500_000,
+        submitted_at=600,
+        group_baseline_fingerprint=refreshed_fingerprint,
+    )
+    assert redemption.newapi_user_id == 10
+    with pytest.raises(ClaimConflictError):
+        await database.reserve_redemption(
+            site_key="site",
+            newapi_user_id=11,
+            platform_id="adapter",
+            group_id="100",
+            qq_id="20001",
+            amount_display="5",
+            amount_quota=2_500_000,
+            submitted_at=601,
+            group_baseline_fingerprint=refreshed_fingerprint,
+        )

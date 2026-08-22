@@ -60,7 +60,7 @@ class NewApiClient:
         headers = {
             "Authorization": f"Bearer {admin_pat}",
             "Accept": "application/json",
-            "User-Agent": "astrbot-newapi-welcome-gift/1.1.0",
+            "User-Agent": "astrbot-newapi-welcome-gift/1.2.0",
         }
         if admin_user_id is not None:
             headers["New-Api-User"] = str(admin_user_id)

@@ -15,7 +15,7 @@ import aiosqlite
 from .errors import ClaimConflictError, SafetyLedgerError
 from .safety_ledger import PermanentLockLedger
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +82,25 @@ CREATE TABLE IF NOT EXISTS baseline_user_ids (
     PRIMARY KEY (site_key, newapi_user_id),
     FOREIGN KEY (site_key) REFERENCES sites(site_key) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS baseline_exemptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope_key TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL CHECK (kind IN ('group_member', 'newapi_user')),
+    site_key TEXT,
+    platform_id TEXT,
+    group_id TEXT,
+    qq_id TEXT,
+    newapi_user_id INTEGER,
+    created_at INTEGER NOT NULL,
+    operator TEXT NOT NULL,
+    reason TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_baseline_exemptions_qq
+    ON baseline_exemptions(kind, qq_id);
+CREATE INDEX IF NOT EXISTS idx_baseline_exemptions_newapi
+    ON baseline_exemptions(kind, site_key, newapi_user_id);
 
 CREATE TABLE IF NOT EXISTS group_baselines (
     platform_id TEXT NOT NULL,
@@ -487,6 +506,26 @@ class GiftDatabase:
             {_normalize_newapi_user_id(user_id) for user_id in user_ids}
         )
         async with self._write_transaction() as connection:
+            exempt_ids: set[int] = set()
+            if normalized_ids:
+                placeholders = ",".join("?" for _ in normalized_ids)
+                exempt_cursor = await connection.execute(
+                    f"""
+                    SELECT newapi_user_id
+                    FROM baseline_exemptions
+                    WHERE kind = 'newapi_user'
+                      AND site_key = ?
+                      AND newapi_user_id IN ({placeholders})
+                    """,
+                    (site_key, *normalized_ids),
+                )
+                exempt_ids = {
+                    int(row["newapi_user_id"])
+                    async for row in exempt_cursor
+                }
+            effective_ids = [
+                user_id for user_id in normalized_ids if user_id not in exempt_ids
+            ]
             existing = await _fetchone(
                 connection,
                 "SELECT site_key FROM sites WHERE site_key = ?",
@@ -527,7 +566,7 @@ class GiftDatabase:
                     INSERT INTO sites(site_key, base_url, initialized_at, baseline_count)
                     VALUES (?, ?, ?, ?)
                     """,
-                    (site_key, base_url, now, len(normalized_ids)),
+                    (site_key, base_url, now, len(effective_ids)),
                 )
 
             await connection.executemany(
@@ -537,7 +576,7 @@ class GiftDatabase:
                 )
                 VALUES (?, ?, ?)
                 """,
-                [(site_key, user_id, now) for user_id in normalized_ids],
+                [(site_key, user_id, now) for user_id in effective_ids],
             )
             baseline_count_row = await _fetchone(
                 connection,
@@ -584,6 +623,12 @@ class GiftDatabase:
             """
             SELECT 1 FROM baseline_user_ids
             WHERE site_key = ? AND newapi_user_id = ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM baseline_exemptions e
+                  WHERE e.kind = 'newapi_user'
+                    AND e.site_key = baseline_user_ids.site_key
+                    AND e.newapi_user_id = baseline_user_ids.newapi_user_id
+              )
             """,
             (site_key, int(user_id)),
         )
@@ -813,6 +858,26 @@ class GiftDatabase:
                     "群成员快照未完整覆盖新增、重新启用或机器人身份变化的群。"
                 )
 
+            exemption_cursor = await connection.execute(
+                """
+                SELECT qq_id
+                FROM baseline_exemptions
+                WHERE kind = 'group_member' AND qq_id IS NOT NULL
+                """
+            )
+            exempt_qq_ids = {
+                str(row["qq_id"])
+                async for row in exemption_cursor
+            }
+            normalized_snapshots = {
+                group_id: [
+                    qq_id
+                    for qq_id in members
+                    if qq_id not in exempt_qq_ids
+                ]
+                for group_id, members in normalized_snapshots.items()
+            }
+
             for group_id in sorted(refresh_groups, key=int):
                 members = normalized_snapshots[group_id]
                 await connection.execute(
@@ -1034,11 +1099,300 @@ class GiftDatabase:
             SELECT 1
             FROM group_baseline_members
             WHERE qq_id = ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM baseline_exemptions e
+                  WHERE e.kind = 'group_member' AND e.qq_id = group_baseline_members.qq_id
+              )
             LIMIT 1
             """,
             (qq_id,),
         )
         return row is not None
+
+    async def admin_unlock_baseline(
+        self,
+        *,
+        kind: str,
+        platform_id: str,
+        group_id: str,
+        qq_id: str,
+        newapi_user_id: int | None = None,
+        operator: str,
+        reason: str,
+        claim_window_days: int,
+        unlocked_at: int | None = None,
+    ) -> dict[str, Any]:
+        """Atomically remove a baseline lock and create a short-lived QQ grant.
+
+        The exemption tombstone prevents a future baseline refresh from adding the
+        same identity back. Existing redemption locks are never removed.
+        """
+        normalized_kind = str(kind or "").strip().lower()
+        if normalized_kind not in {"group_member", "newapi_user", "both"}:
+            raise ValueError("解锁类型无效。")
+        remove_group = normalized_kind in {"group_member", "both"}
+        require_group_lock = normalized_kind in {"group_member", "both"}
+        remove_user = normalized_kind in {"newapi_user", "both"}
+        platform_id = str(platform_id or "").strip()
+        group_id = str(group_id or "").strip()
+        if not platform_id or not group_id.isdigit() or int(group_id) <= 0:
+            raise ValueError("平台实例或群号无效。")
+        qq_id = _normalize_qq_id(qq_id)
+        normalized_operator = str(operator or "").strip()[:120]
+        normalized_reason = str(reason or "").strip()[:500]
+        if not normalized_operator:
+            raise ValueError("缺少管理员身份。")
+        if len(normalized_reason) < 2:
+            raise ValueError("必须填写至少 2 个字符的解锁原因。")
+        days = int(claim_window_days)
+        if days <= 0 or days > 30:
+            raise ValueError("领取有效期必须在 1 到 30 天之间。")
+        normalized_user_id = (
+            _normalize_newapi_user_id(newapi_user_id)
+            if remove_user
+            else None
+        )
+        now = int(unlocked_at or time.time())
+        eligible_until = now + days * 86_400
+
+        async with self._write_transaction() as connection:
+            active_site = await _fetchone(
+                connection,
+                """
+                SELECT m.value AS site_key
+                FROM meta m
+                WHERE m.key = 'active_site_key'
+                """,
+            )
+            site_key = str(active_site["site_key"]) if active_site else ""
+            if not site_key:
+                raise ValueError("当前站点尚未初始化。")
+
+            group = await _fetchone(
+                connection,
+                """
+                SELECT initialized_at
+                FROM group_baselines
+                WHERE platform_id = ? AND group_id = ?
+                """,
+                (platform_id, group_id),
+            )
+            if group is None:
+                raise ValueError("目标群尚未完成成员基线。")
+
+            conflict = await _fetchone(
+                connection,
+                """
+                SELECT id FROM redemptions
+                WHERE qq_id = ?
+                   OR (site_key = ? AND newapi_user_id = ?)
+                LIMIT 1
+                """,
+                (qq_id, site_key, int(normalized_user_id or -1)),
+            )
+            if conflict is not None:
+                raise ValueError("该 QQ 或 New API ID 已存在领取锁，不能解锁历史记录。")
+
+            existing_join = await _fetchone(
+                connection,
+                """
+                SELECT platform_id, group_id, joined_at, eligible_until
+                FROM join_events
+                WHERE qq_id = ?
+                """,
+                (qq_id,),
+            )
+            if existing_join is not None and str(existing_join["group_id"]) != group_id:
+                raise ValueError("该 QQ 已绑定其他群的新人资格，拒绝跨群覆盖。")
+
+            if normalized_kind == "newapi_user":
+                blocked_member = await _fetchone(
+                    connection,
+                    """
+                    SELECT 1
+                    FROM group_baseline_members
+                    WHERE qq_id = ?
+                      AND NOT EXISTS (
+                          SELECT 1 FROM baseline_exemptions e
+                          WHERE e.kind = 'group_member' AND e.qq_id = group_baseline_members.qq_id
+                      )
+                    LIMIT 1
+                    """,
+                    (qq_id,),
+                )
+                if blocked_member is not None:
+                    raise ValueError(
+                        "指定 QQ 仍在群基线中，请选择“群基线成员 + New API 历史 ID”同时解除。"
+                    )
+
+            group_removed = 0
+            user_removed = 0
+            group_removals: list[tuple[str, str, int]] = []
+            if remove_group:
+                member_cursor = await connection.execute(
+                    """
+                    SELECT platform_id, group_id, COUNT(*) AS count
+                    FROM group_baseline_members
+                    WHERE qq_id = ?
+                    GROUP BY platform_id, group_id
+                    """,
+                    (qq_id,),
+                )
+                group_removals = [
+                    (str(row["platform_id"]), str(row["group_id"]), int(row["count"] or 0))
+                    async for row in member_cursor
+                ]
+                group_removed = sum(item[2] for item in group_removals)
+                if require_group_lock and group_removed == 0:
+                    raise ValueError("目标 QQ 不在当前群成员基线中，未执行删除。")
+            if remove_user:
+                user_count = await _fetchone(
+                    connection,
+                    """
+                    SELECT COUNT(*) AS count
+                    FROM baseline_user_ids
+                    WHERE site_key = ? AND newapi_user_id = ?
+                    """,
+                    (site_key, int(normalized_user_id)),
+                )
+                user_removed = int(user_count["count"] or 0) if user_count else 0
+                if user_removed == 0:
+                    raise ValueError("目标 New API ID 不在当前站点历史基线中，未执行删除。")
+
+            if group_removed:
+                await connection.execute(
+                    "DELETE FROM group_baseline_members WHERE qq_id = ?",
+                    (qq_id,),
+                )
+                for removed_platform, removed_group, removed_count in group_removals:
+                    await connection.execute(
+                        """
+                        UPDATE group_baselines
+                        SET member_count = CASE
+                            WHEN member_count > ? THEN member_count - ?
+                            ELSE 0
+                        END
+                        WHERE platform_id = ? AND group_id = ?
+                        """,
+                        (
+                            removed_count,
+                            removed_count,
+                            removed_platform,
+                            removed_group,
+                        ),
+                    )
+
+            if user_removed:
+                await connection.execute(
+                    """
+                    DELETE FROM baseline_user_ids
+                    WHERE site_key = ? AND newapi_user_id = ?
+                    """,
+                    (site_key, int(normalized_user_id)),
+                )
+                await connection.execute(
+                    """
+                    UPDATE sites
+                    SET baseline_count = CASE
+                        WHEN baseline_count > ? THEN baseline_count - ?
+                        ELSE 0
+                    END
+                    WHERE site_key = ?
+                    """,
+                    (user_removed, user_removed, site_key),
+                )
+
+            if group_removed:
+                await connection.execute(
+                    """
+                    INSERT OR IGNORE INTO baseline_exemptions(
+                        scope_key, kind, platform_id, group_id, qq_id,
+                        created_at, operator, reason
+                    ) VALUES (?, 'group_member', ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        f"group_member:{qq_id}",
+                        platform_id,
+                        group_id,
+                        qq_id,
+                        now,
+                        normalized_operator,
+                        normalized_reason,
+                    ),
+                )
+
+            if user_removed:
+                await connection.execute(
+                    """
+                    INSERT INTO baseline_exemptions(
+                        scope_key, kind, site_key, qq_id, newapi_user_id,
+                        created_at, operator, reason
+                    ) VALUES (?, 'newapi_user', ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        f"newapi_user:{site_key}:{int(normalized_user_id)}",
+                        site_key,
+                        qq_id,
+                        int(normalized_user_id),
+                        now,
+                        normalized_operator,
+                        normalized_reason,
+                    ),
+                )
+
+            if existing_join is None:
+                await connection.execute(
+                    """
+                    INSERT INTO join_events(
+                        platform_id, group_id, qq_id, joined_at, eligible_until,
+                        welcome_sent_at
+                    ) VALUES (?, ?, ?, ?, ?, NULL)
+                    """,
+                    (platform_id, group_id, qq_id, now, eligible_until),
+                )
+            else:
+                await connection.execute(
+                    """
+                    UPDATE join_events
+                    SET eligible_until = CASE
+                        WHEN eligible_until < ? THEN ?
+                        ELSE eligible_until
+                    END
+                    WHERE qq_id = ?
+                    """,
+                    (eligible_until, eligible_until, qq_id),
+                )
+
+            details = {
+                "kind": normalized_kind,
+                "operator": normalized_operator,
+                "reason": normalized_reason,
+                "group_removed": group_removed,
+                "newapi_removed": user_removed,
+                "eligible_until": eligible_until,
+                "policy": "admin_unlock_creates_temporary_claim_window",
+            }
+            await _insert_audit(
+                connection,
+                kind="admin_baseline_unlock",
+                site_key=site_key,
+                newapi_user_id=normalized_user_id,
+                qq_id=qq_id,
+                details=details,
+                created_at=now,
+            )
+
+        return {
+            "kind": normalized_kind,
+            "site_key": site_key,
+            "platform_id": platform_id,
+            "group_id": group_id,
+            "qq_id": qq_id,
+            "newapi_user_id": normalized_user_id,
+            "group_removed": group_removed,
+            "newapi_removed": user_removed,
+            "eligible_until": eligible_until,
+        }
 
     async def record_join(
         self,
@@ -1091,6 +1445,10 @@ class GiftDatabase:
                 """
                 SELECT 1 FROM group_baseline_members
                 WHERE qq_id = ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM baseline_exemptions e
+                      WHERE e.kind = 'group_member' AND e.qq_id = group_baseline_members.qq_id
+                  )
                 LIMIT 1
                 """,
                 (qq_id,),
@@ -1198,11 +1556,22 @@ class GiftDatabase:
                   SELECT 1 FROM group_baselines gb
                   WHERE gb.platform_id = join_events.platform_id
                     AND gb.group_id = join_events.group_id
-                    AND join_events.joined_at > gb.initialized_at
+                    AND (
+                        join_events.joined_at > gb.initialized_at
+                        OR EXISTS (
+                            SELECT 1 FROM baseline_exemptions e
+                            WHERE e.qq_id = join_events.qq_id
+                              AND e.kind IN ('group_member', 'newapi_user')
+                        )
+                    )
               )
               AND NOT EXISTS (
                   SELECT 1 FROM group_baseline_members gbm
                   WHERE gbm.qq_id = join_events.qq_id
+                    AND NOT EXISTS (
+                        SELECT 1 FROM baseline_exemptions e
+                        WHERE e.kind = 'group_member' AND e.qq_id = gbm.qq_id
+                    )
               )
             """,
             (platform_id, group_id, qq_id, current),
@@ -1287,6 +1656,10 @@ class GiftDatabase:
                 """
                 SELECT 1 FROM group_baseline_members
                 WHERE qq_id = ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM baseline_exemptions e
+                      WHERE e.kind = 'group_member' AND e.qq_id = group_baseline_members.qq_id
+                  )
                 LIMIT 1
                 """,
                 (qq_id,),
@@ -1304,7 +1677,14 @@ class GiftDatabase:
                 WHERE j.platform_id = ?
                   AND j.group_id = ?
                   AND j.qq_id = ?
-                  AND j.joined_at > gb.initialized_at
+                  AND (
+                      j.joined_at > gb.initialized_at
+                      OR EXISTS (
+                          SELECT 1 FROM baseline_exemptions e
+                          WHERE e.qq_id = j.qq_id
+                            AND e.kind IN ('group_member', 'newapi_user')
+                      )
+                  )
                   AND j.eligible_until >= ?
                 LIMIT 1
                 """,
@@ -1322,6 +1702,12 @@ class GiftDatabase:
                 """
                 SELECT 1 FROM baseline_user_ids
                 WHERE site_key = ? AND newapi_user_id = ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM baseline_exemptions e
+                      WHERE e.kind = 'newapi_user'
+                        AND e.site_key = baseline_user_ids.site_key
+                        AND e.newapi_user_id = baseline_user_ids.newapi_user_id
+                  )
                 """,
                 (site_key, int(newapi_user_id)),
             )
@@ -1811,6 +2197,15 @@ class GiftDatabase:
                     SELECT COUNT(DISTINCT qq_id)
                     FROM group_baseline_members
                 ) AS group_baseline_members,
+                (SELECT COUNT(*) FROM baseline_exemptions) AS baseline_exemptions,
+                (
+                    SELECT COUNT(*) FROM baseline_exemptions
+                    WHERE kind = 'group_member'
+                ) AS group_member_exemptions,
+                (
+                    SELECT COUNT(*) FROM baseline_exemptions
+                    WHERE kind = 'newapi_user'
+                ) AS newapi_user_exemptions,
                 (SELECT COUNT(*) FROM join_events) AS joins,
                 (
                     SELECT COUNT(*) FROM join_events
@@ -2219,6 +2614,7 @@ class GiftDatabase:
             "audit": self._dashboard_audit_query,
             "backups": self._dashboard_backups_query,
             "sites": self._dashboard_sites_query,
+            "baseline_exemptions": self._dashboard_baseline_exemptions_query,
         }
         builder = builders.get(dataset)
         if builder is None:
@@ -2441,6 +2837,69 @@ class GiftDatabase:
         return (
             f"{columns} {from_sql} {clause} "
             "ORDER BY b.captured_at DESC, b.newapi_user_id DESC",
+            f"SELECT COUNT(*) {from_sql} {clause}",
+            parameters,
+        )
+
+    @staticmethod
+    def _dashboard_baseline_exemptions_query(
+        filters: dict[str, Any],
+        now: int,
+    ) -> tuple[str, str, list[Any]]:
+        del now
+        where: list[str] = []
+        parameters: list[Any] = []
+        _append_exact_filter(where, parameters, "e.kind", filters.get("kind"))
+        _append_exact_filter(where, parameters, "e.group_id", filters.get("group_id"))
+        _append_exact_filter(where, parameters, "e.qq_id", filters.get("qq_id"))
+        _append_exact_filter(where, parameters, "e.site_key", filters.get("site_key"))
+        _append_exact_filter(
+            where,
+            parameters,
+            "e.newapi_user_id",
+            filters.get("newapi_user_id"),
+            integer=True,
+        )
+        _append_time_filters(
+            where,
+            parameters,
+            "e.created_at",
+            filters.get("start"),
+            filters.get("end"),
+        )
+        _append_search_filter(
+            where,
+            parameters,
+            filters.get("q"),
+            [
+                "CAST(e.id AS TEXT)",
+                "e.kind",
+                "e.site_key",
+                "e.platform_id",
+                "e.group_id",
+                "e.qq_id",
+                "CAST(e.newapi_user_id AS TEXT)",
+                "e.operator",
+                "e.reason",
+            ],
+        )
+        clause = _where_clause(where)
+        from_sql = "FROM baseline_exemptions e"
+        columns = """
+            SELECT
+                e.id,
+                e.kind,
+                e.site_key,
+                e.platform_id,
+                e.group_id,
+                e.qq_id,
+                e.newapi_user_id,
+                e.created_at,
+                e.operator,
+                e.reason
+        """
+        return (
+            f"{columns} {from_sql} {clause} ORDER BY e.created_at DESC, e.id DESC",
             f"SELECT COUNT(*) {from_sql} {clause}",
             parameters,
         )
@@ -2986,6 +3445,7 @@ async def _apply_security_migrations(
         "redemptions",
         "redemption_attempts",
         "group_baseline_members",
+        "baseline_exemptions",
     ):
         invalid = await _fetchone(
             connection,
@@ -3003,6 +3463,21 @@ async def _apply_security_migrations(
             raise RuntimeError(
                 f"数据库表 {table} 存在未规范化 QQ：{invalid['qq_id']}"
             )
+    invalid_exemption = await _fetchone(
+        connection,
+        """
+        SELECT id
+        FROM baseline_exemptions
+        WHERE kind NOT IN ('group_member', 'newapi_user')
+           OR (kind = 'group_member' AND (qq_id IS NULL OR site_key IS NOT NULL))
+           OR (kind = 'newapi_user' AND (site_key IS NULL OR newapi_user_id IS NULL))
+        LIMIT 1
+        """,
+    )
+    if invalid_exemption is not None:
+        raise RuntimeError(
+            f"数据库基线解锁记录 {int(invalid_exemption['id'])} 字段不一致。"
+        )
 
     duplicate_cursor = await connection.execute(
         """
