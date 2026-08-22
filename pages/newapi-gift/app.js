@@ -13,8 +13,8 @@ const DATASETS = {
       ["lock_token", "永久锁", "fingerprint"],
       ["status", "状态", "status"],
       ["newapi_user_id", "New API ID", "mono"],
-      ["qq_id", "QQ", "mono"],
-      ["group_id", "群号", "mono"],
+      ["qq_id", "成员 OpenID", "mono"],
+      ["group_id", "群 OpenID", "mono"],
       ["amount_display", "金额", "amount"],
       ["amount_quota", "Quota", "number"],
       ["submitted_at", "提交时间", "date"],
@@ -26,7 +26,7 @@ const DATASETS = {
   permanent_locks: {
     title: "永久锁账本",
     kicker: "INDEPENDENT SAFETY LEDGER",
-    description: "独立于业务主库查看每一个永久领取锁；恢复旧主库后仍以此账本阻止同 QQ 或同站点 ID 二次领取。",
+    description: "独立于业务主库查看每一个永久领取锁；恢复旧主库后仍以此账本阻止同成员 OpenID 或同站点 ID 二次领取。",
     filters: [
       "lock_token",
       "base_url",
@@ -42,11 +42,11 @@ const DATASETS = {
     columns: [
       ["lock_token", "永久锁", "fingerprint"],
       ["newapi_user_id", "New API ID", "mono"],
-      ["qq_id", "QQ", "mono"],
+      ["qq_id", "成员 OpenID", "mono"],
       ["amount_display", "金额", "amount"],
       ["amount_quota", "Quota", "number"],
       ["base_url", "站点", "text"],
-      ["group_id", "群号", "mono"],
+      ["group_id", "群 OpenID", "mono"],
       ["submitted_at", "额度提交时间", "date"],
       ["first_recorded_at", "账本记录时间", "date"],
     ],
@@ -58,8 +58,8 @@ const DATASETS = {
     filters: ["state", "welcome", "group_id", "qq_id", "date"],
     columns: [
       ["eligibility_state", "资格", "status"],
-      ["qq_id", "QQ", "mono"],
-      ["group_id", "群号", "mono"],
+      ["qq_id", "成员 OpenID", "mono"],
+      ["group_id", "群 OpenID", "mono"],
       ["platform_id", "平台实例", "mono"],
       ["joined_at", "入群时间", "date"],
       ["eligible_until", "领取截止", "date"],
@@ -75,7 +75,7 @@ const DATASETS = {
     filters: ["platform_id", "group_id", "date"],
     columns: [
       ["active_configuration", "当前配置", "boolean-status"],
-      ["group_id", "群号", "mono"],
+      ["group_id", "群 OpenID", "mono"],
       ["platform_id", "平台实例", "mono"],
       ["initialized_at", "完成时间", "date"],
       ["snapshot_member_count", "快照人数", "number"],
@@ -85,13 +85,13 @@ const DATASETS = {
   },
   group_members: {
     title: "初始群成员",
-    kicker: "PERMANENT QQ DENYLIST",
-    description: "插件配置群后抓取的所有原群成员；这些 QQ 在插件全局永久不可领取。",
+    kicker: "PERMANENT MEMBER DENYLIST",
+    description: "插件配置群后抓取的所有原群成员；这些成员 OpenID 在插件全局永久不可领取。",
     filters: ["platform_id", "group_id", "qq_id", "date"],
     columns: [
       ["eligibility_state", "资格", "status"],
-      ["qq_id", "QQ", "mono"],
-      ["group_id", "快照群", "mono"],
+      ["qq_id", "成员 OpenID", "mono"],
+      ["group_id", "快照群 OpenID", "mono"],
       ["platform_id", "平台实例", "mono"],
       ["captured_at", "采集时间", "date"],
       ["group_occurrences", "出现群数", "number"],
@@ -120,8 +120,8 @@ const DATASETS = {
     columns: [
       ["challenge_state", "状态", "status"],
       ["newapi_user_id", "New API ID", "mono"],
-      ["qq_id", "QQ", "mono"],
-      ["group_id", "群号", "mono"],
+      ["qq_id", "成员 OpenID", "mono"],
+      ["group_id", "群 OpenID", "mono"],
       ["created_at", "创建时间", "date"],
       ["expires_at", "过期时间", "date"],
       ["platform_id", "平台实例", "mono"],
@@ -138,7 +138,7 @@ const DATASETS = {
       ["created_at", "发生时间", "date"],
       ["kind", "事件类型", "event"],
       ["newapi_user_id", "New API ID", "mono"],
-      ["qq_id", "QQ", "mono"],
+      ["qq_id", "成员 OpenID", "mono"],
       ["redemption_id", "领取记录", "mono"],
       ["details_text", "安全详情", "text"],
     ],
@@ -203,8 +203,8 @@ const FIELD_LABELS = {
   block_scope: "禁领范围",
   newapi_user_id: "New API ID",
   platform_id: "平台实例",
-  group_id: "QQ群号",
-  qq_id: "QQ",
+  group_id: "群 OpenID",
+  qq_id: "成员 OpenID",
   amount_display: "发放金额",
   amount_quota: "发放 Quota",
   status: "发放状态",
@@ -213,7 +213,7 @@ const FIELD_LABELS = {
   last_error: "最后错误",
   audit_match_id: "New API 审计匹配 ID",
   audit_match_request_id: "New API 审计请求 ID",
-  bot_self_id: "机器人 QQ",
+  bot_self_id: "机器人 AppID",
   joined_at: "入群时间",
   eligible_until: "领取截止时间",
   welcome_sent_at: "欢迎发送时间",
@@ -646,13 +646,13 @@ function renderMetrics(overview) {
     {
       label: "成功发放",
       value: formatNumber(counts.granted),
-      note: `${formatNumber(counts.granted_qq)} 个成功唯一 QQ`,
+      note: `${formatNumber(counts.granted_qq)} 个成功唯一成员 OpenID`,
       color: "var(--cyan)",
     },
     {
       label: "全部发放尝试",
       value: formatNumber(counts.redemptions),
-      note: `${formatNumber(counts.redemption_qq)} 个尝试 QQ · 成功率 ${successRate}`,
+      note: `${formatNumber(counts.redemption_qq)} 个尝试成员 OpenID · 成功率 ${successRate}`,
       color: "var(--blue)",
     },
     {
@@ -676,7 +676,7 @@ function renderMetrics(overview) {
     {
       label: "永久领取锁",
       value: formatNumber(counts.permanent_locks),
-      note: `${formatNumber(counts.locked_qq)} 个锁定 QQ · ${formatNumber(counts.manual_not_received)} 条人工未到账`,
+      note: `${formatNumber(counts.locked_qq)} 个锁定成员 OpenID · ${formatNumber(counts.manual_not_received)} 条人工未到账`,
       color: "var(--danger)",
     },
     {
@@ -891,7 +891,7 @@ function renderRecentRedemptions(rows) {
       `#${row.id} · New API ${row.newapi_user_id} · ${statusLabel(row.status)}`;
     const detail = document.createElement("span");
     detail.textContent =
-      `QQ ${row.qq_id} / 群 ${row.group_id} / ${formatAmount(row.amount_display)}`;
+      `成员 ${row.qq_id} / 群 ${row.group_id} / ${formatAmount(row.amount_display)}`;
     copy.append(title, detail);
     const time = document.createElement("span");
     time.className = "activity-time";
@@ -921,7 +921,7 @@ function renderRecentAudit(rows) {
       [
         row.redemption_id ? `记录 #${row.redemption_id}` : "",
         row.newapi_user_id ? `New API ${row.newapi_user_id}` : "",
-        row.qq_id ? `QQ ${row.qq_id}` : "",
+        row.qq_id ? `成员 ${row.qq_id}` : "",
       ]
         .filter(Boolean)
         .join(" · ") || "系统事件";
@@ -975,7 +975,7 @@ function renderHealth() {
       title: "群成员基线",
       state: groupSecurity.ready ? "已激活" : "全局锁定",
       tone: groupSecurity.ready ? "" : "error",
-      detail: `${formatNumber(groupSecurity.initialized_groups)} / ${formatNumber(groupSecurity.configured_groups)} 个群 · ${formatNumber(groupSecurity.unique_members)} 名永久禁领`,
+      detail: `${formatNumber(groupSecurity.initialized_groups)} / ${formatNumber(groupSecurity.configured_groups)} 个群 · ${formatNumber(groupSecurity.unique_members)} 名永久禁领成员`,
     },
     {
       icon: "LK",
@@ -983,7 +983,7 @@ function renderHealth() {
       state: database.constraints_ok ? "通过" : "异常",
       tone: database.constraints_ok ? "" : "error",
       detail: database.constraints_ok
-        ? "QQ 全局锁与站点内 New API ID 锁正常"
+        ? "成员 OpenID 全局锁与站点内 New API ID 锁正常"
         : "发现重复、缺失锁或历史安全重叠",
     },
     {
@@ -1081,15 +1081,15 @@ function renderHealth() {
   renderLedger(elements.groupSecurityDetails, [
     ["当前配置已激活", formatBoolean(groupSecurity.ready, "是", "否")],
     ["平台实例", groupSecurity.platform_id || "—"],
-    ["机器人 QQ", groupSecurity.bot_self_id || "—"],
+    ["机器人 AppID", groupSecurity.bot_self_id || "—"],
     ["群配置指纹", groupSecurity.fingerprint || "—"],
     ["配置群数", formatNumber(groupSecurity.configured_groups)],
     ["完成群数", formatNumber(groupSecurity.initialized_groups)],
     ["缺失群", (groupSecurity.missing_groups || []).join("、") || "无"],
     ["最近群基线错误", groupSecurity.error || "无"],
     ["永久禁领记录", formatNumber(groupSecurity.member_rows)],
-    ["永久禁领唯一 QQ", formatNumber(groupSecurity.unique_members)],
-    ["重复成功 QQ", formatNumber(invariants.duplicate_granted_qq)],
+    ["永久禁领唯一成员", formatNumber(groupSecurity.unique_members)],
+    ["重复成功成员", formatNumber(invariants.duplicate_granted_qq)],
     ["重复成功站点+ID", formatNumber(invariants.duplicate_granted_newapi_id)],
     ["初始成员成功发放", formatNumber(invariants.baseline_member_grants)],
     ["有效新人/初始成员重叠", formatNumber(invariants.active_join_baseline_overlap)],

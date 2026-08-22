@@ -50,8 +50,8 @@ EXPORT_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("base_url", "站点"),
         ("newapi_user_id", "New API ID"),
         ("platform_id", "平台实例"),
-        ("group_id", "群号"),
-        ("qq_id", "QQ"),
+        ("group_id", "群 OpenID"),
+        ("qq_id", "成员 OpenID"),
         ("amount_display", "发放金额"),
         ("amount_quota", "发放Quota"),
         ("status", "状态"),
@@ -63,8 +63,8 @@ EXPORT_COLUMNS: dict[str, list[tuple[str, str]]] = {
     ],
     "joins": [
         ("platform_id", "平台实例"),
-        ("group_id", "群号"),
-        ("qq_id", "QQ"),
+        ("group_id", "群 OpenID"),
+        ("qq_id", "成员 OpenID"),
         ("joined_at", "入群时间戳"),
         ("eligible_until", "领取截止时间戳"),
         ("welcome_sent_at", "欢迎发送时间戳"),
@@ -81,7 +81,7 @@ EXPORT_COLUMNS: dict[str, list[tuple[str, str]]] = {
     "group_baselines": [
         ("active_configuration", "当前配置"),
         ("platform_id", "平台实例"),
-        ("group_id", "群号"),
+        ("group_id", "群 OpenID"),
         ("initialized_at", "基线完成时间戳"),
         ("snapshot_member_count", "最近快照人数"),
         ("permanent_member_rows", "永久禁领记录"),
@@ -89,8 +89,8 @@ EXPORT_COLUMNS: dict[str, list[tuple[str, str]]] = {
     ],
     "group_members": [
         ("platform_id", "平台实例"),
-        ("group_id", "快照群"),
-        ("qq_id", "QQ"),
+        ("group_id", "快照群 OpenID"),
+        ("qq_id", "成员 OpenID"),
         ("captured_at", "采集时间戳"),
         ("first_captured_at", "首次采集时间戳"),
         ("eligibility_state", "资格状态"),
@@ -104,8 +104,8 @@ EXPORT_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("base_url", "站点"),
         ("newapi_user_id", "New API ID"),
         ("platform_id", "平台实例"),
-        ("group_id", "群号"),
-        ("qq_id", "QQ"),
+        ("group_id", "群 OpenID"),
+        ("qq_id", "成员 OpenID"),
         ("created_at", "历史验证创建时间戳"),
         ("expires_at", "历史验证过期时间戳"),
         ("challenge_state", "历史验证状态"),
@@ -117,7 +117,7 @@ EXPORT_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("site_key", "站点指纹"),
         ("base_url", "站点"),
         ("newapi_user_id", "New API ID"),
-        ("qq_id", "QQ"),
+        ("qq_id", "成员 OpenID"),
         ("redemption_id", "领取记录ID"),
         ("details_text", "安全详情"),
     ],
@@ -155,8 +155,8 @@ EXPORT_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("site_key", "站点指纹"),
         ("newapi_user_id", "New API ID"),
         ("platform_id", "平台实例"),
-        ("group_id", "群号"),
-        ("qq_id", "QQ"),
+        ("group_id", "群 OpenID"),
+        ("qq_id", "成员 OpenID"),
         ("amount_display", "发放金额"),
         ("amount_quota", "发放Quota"),
         ("submitted_at", "额度提交时间戳"),
@@ -354,7 +354,7 @@ class GiftPageApi:
             str(row["group_id"])
             for row in active_group_rows
         }
-        missing_groups = sorted(configured_groups - initialized_groups, key=int)
+        missing_groups = sorted(configured_groups - initialized_groups, key=str)
         group_security = {
             "ready": group_security_ready and not missing_groups,
             "platform_id": group_platform_id,
