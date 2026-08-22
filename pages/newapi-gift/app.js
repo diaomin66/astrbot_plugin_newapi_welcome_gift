@@ -1283,7 +1283,6 @@ function prefillUnlockDefaults(overview) {
     elements.unlockGroup.value = String(groups[0] || "");
   }
 }
-
 function updateUnlockForm() {
   const isNewApi = ["newapi_user", "both"].includes(elements.unlockKind.value);
   elements.unlockNewApiField.hidden = !isNewApi;
