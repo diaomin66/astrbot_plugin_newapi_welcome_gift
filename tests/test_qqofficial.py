@@ -11,6 +11,7 @@ from newapi_gift.onebot import group_baseline_fingerprint
 from newapi_gift.qqofficial import (
     GROUP_MEMBER_EVENT_INTENT,
     INTERACTION_EVENT_INTENT,
+    _request_member_page,
     enable_qqofficial_group_member_intent,
     fetch_qqofficial_group_member_snapshot,
     install_qqofficial_event_parsers,
@@ -110,6 +111,47 @@ async def test_official_member_snapshot_rejects_duplicate_or_unstable_data() -> 
             group_openid="group-openid",
             bot_identity="app-id",
         )
+
+
+@pytest.mark.asyncio
+async def test_member_api_prefers_get_and_falls_back_to_legacy_post(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Route:
+        def __init__(self, method: str, path: str, **params: Any) -> None:
+            self.method = method
+            self.path = path
+            self.params = params
+
+    class Http:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, dict[str, Any]]] = []
+
+        async def request(self, route: Route, **kwargs: Any) -> Any:
+            self.calls.append((route.method, kwargs))
+            if route.method == "GET":
+                raise RuntimeError("请求方法非法")
+            return page("member-a")
+
+    botpy = types.ModuleType("botpy")
+    http_module = types.ModuleType("botpy.http")
+    http_module.Route = Route
+    botpy.http = http_module
+    monkeypatch.setitem(sys.modules, "botpy", botpy)
+    monkeypatch.setitem(sys.modules, "botpy.http", http_module)
+
+    http = Http()
+    bot = types.SimpleNamespace(api=types.SimpleNamespace(_http=http))
+    result = await _request_member_page(
+        bot,
+        group_openid="group-openid",
+        after="0",
+        timeout_seconds=1,
+    )
+    assert result["members"][0]["member_openid"] == "member-a"
+    assert [method for method, _ in http.calls] == ["GET", "POST"]
+    assert http.calls[0][1]["params"] == {"start_index": 0, "limit": 500}
+    assert http.calls[1][1]["json"] == {"start_index": 0, "limit": 500}
 
 
 def test_official_intents_preserve_existing_bits() -> None:
