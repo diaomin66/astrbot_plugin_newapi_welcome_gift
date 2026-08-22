@@ -1,7 +1,7 @@
 name: astrbot_plugin_newapi_welcome_gift
 display_name: New API 新人礼
 desc: QQ 官方机器人群消息、OpenID 成员基线、New API 历史用户基线与一次性新人额度发放。
-version: v1.2.0
+version: v1.2.1
 author: Codex
 repo: https://github.com/diaomin66/astrbot_plugin_newapi_welcome_gift
 short_desc: 安全的一次性 New API 新人礼插件。

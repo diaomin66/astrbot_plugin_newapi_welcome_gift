@@ -30,6 +30,7 @@ if __package__:
     from .newapi_gift.page_api import GiftPageApi, page_error_payload
     from .newapi_gift.qqofficial import (
         enable_qqofficial_group_member_intent,
+        fetch_qqofficial_group_info,
         fetch_qqofficial_group_member_snapshot,
         install_qqofficial_event_parsers,
         is_qqofficial_platform,
@@ -52,6 +53,7 @@ else:
     from newapi_gift.page_api import GiftPageApi, page_error_payload
     from newapi_gift.qqofficial import (
         enable_qqofficial_group_member_intent,
+        fetch_qqofficial_group_info,
         fetch_qqofficial_group_member_snapshot,
         install_qqofficial_event_parsers,
         is_qqofficial_platform,
@@ -60,7 +62,7 @@ else:
     from newapi_gift.service import GiftService
 
 PLUGIN_NAME = "astrbot_plugin_newapi_welcome_gift"
-PLUGIN_VERSION = "1.2.0"
+PLUGIN_VERSION = "1.2.1"
 SITE_SWITCH_CONFIRMATION = "确认切换"
 GROUP_BASELINE_RETRY_SECONDS = 60
 
@@ -99,6 +101,7 @@ class NewApiWelcomeGiftPlugin(Star):
         self._official_callback_clients: set[int] = set()
         self._official_original_callbacks: dict[int, tuple[Any, dict[str, Any]]] = {}
         self._official_proactive_groups: dict[str, bool] = {}
+        self._official_group_catalog: dict[str, dict[str, Any]] = {}
         self.page_api = GiftPageApi(
             database_provider=lambda: self.database,
             client_provider=lambda: self.client,
@@ -231,6 +234,12 @@ class NewApiWelcomeGiftPlugin(Star):
                 ["GET"],
                 "New API 新人礼筛选结果 CSV 导出",
             ),
+            (
+                "page/groups",
+                self.page_groups,
+                ["GET"],
+                "QQ 官方机器人可用群列表",
+            ),
         )
         for endpoint, handler, methods, description in routes:
             path = f"/{PLUGIN_NAME}/{endpoint}"
@@ -302,6 +311,9 @@ class NewApiWelcomeGiftPlugin(Star):
     async def page_export(self):
         params = dict(request.query.items())
         return await self._page_json(lambda: self.page_api.export(params))
+
+    async def page_groups(self):
+        return await self._page_json(self._official_group_choices)
 
     @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE)
     async def handle_group_event(self, event: AstrMessageEvent):
@@ -406,6 +418,31 @@ class NewApiWelcomeGiftPlugin(Star):
             f"最近备份：{backup_text}",
             f"外部备份：{external_health}",
         ]
+        yield event.plain_result("\n".join(lines))
+
+    @gift_admin.command("群列表")
+    async def admin_group_list(self, event: AstrMessageEvent):
+        event.stop_event()
+        if not event.is_admin():
+            yield event.plain_result("无权限：仅 AstrBot 管理员可执行。")
+            return
+        groups = await self._official_group_choices()
+        if not groups:
+            yield event.plain_result(
+                "暂未发现官方群。请确认机器人已入群并开启群消息/群成员事件，"
+                "然后重试本命令。"
+            )
+            return
+        lines = ["QQ 官方机器人可用群（配置时填写 group_openid，不是传统 QQ 群号）："]
+        for item in groups:
+            status = "已选中" if item["selected"] else "未选中"
+            number = item["qq_group_number"] or "官方接口未返回数字群号"
+            name = item["group_name"] or "未返回群名"
+            error = f"；读取错误：{item['error']}" if item["error"] else ""
+            lines.append(
+                f"- {name}｜QQ群号：{number}｜OpenID：{item['group_openid']}｜"
+                f"{status}{error}"
+            )
         yield event.plain_result("\n".join(lines))
 
     @gift_admin.command("立即备份")
@@ -614,6 +651,12 @@ class NewApiWelcomeGiftPlugin(Star):
                     groups_to_refresh,
                     key=str,
                 ):
+                    await self._remember_qqofficial_group(bot, group_id)
+                    if group_id.isdigit():
+                        raise GroupBaselineError(
+                            "配置的群标识无法通过官方群信息接口校验；"
+                            "请在‘新人礼管理 群列表’中复制 group_openid。"
+                        )
                     snapshot = await fetch_qqofficial_group_member_snapshot(
                         bot,
                         group_openid=group_id,
@@ -747,6 +790,7 @@ class NewApiWelcomeGiftPlugin(Star):
             operator_id,
             manage_event,
         )
+        await self._remember_qqofficial_group(client, group_id)
         if self.config and group_id in self.config.enabled_group_ids:
             await self._refresh_group_member_baselines(
                 platform_id=platform_id,
@@ -776,6 +820,7 @@ class NewApiWelcomeGiftPlugin(Star):
     ) -> None:
         group_id = _manage_event_value(manage_event, "group_openid")
         self._official_proactive_groups[group_id] = True
+        await self._remember_qqofficial_group(_client, group_id)
         await self._record_qqofficial_manage_event(
             "qqofficial_group_msg_receive",
             platform_id,
@@ -809,6 +854,7 @@ class NewApiWelcomeGiftPlugin(Star):
         group_id = _manage_event_value(manage_event, "group_openid")
         qq_id = _manage_event_value(manage_event, "member_openid")
         timestamp = _official_event_timestamp(manage_event)
+        await self._remember_qqofficial_group(client, group_id)
         await self._record_qqofficial_manage_event(
             "qqofficial_group_member_add",
             platform_id,
@@ -840,6 +886,10 @@ class NewApiWelcomeGiftPlugin(Star):
         _client: Any,
         manage_event: Any,
     ) -> None:
+        await self._remember_qqofficial_group(
+            _client,
+            _manage_event_value(manage_event, "group_openid"),
+        )
         await self._record_qqofficial_manage_event(
             "qqofficial_group_member_remove",
             platform_id,
@@ -854,6 +904,10 @@ class NewApiWelcomeGiftPlugin(Star):
         _client: Any,
         manage_event: Any,
     ) -> None:
+        await self._remember_qqofficial_group(
+            _client,
+            _manage_event_value(manage_event, "group_openid"),
+        )
         await self._record_qqofficial_manage_event(
             "qqofficial_group_join_request",
             platform_id,
@@ -923,6 +977,77 @@ class NewApiWelcomeGiftPlugin(Star):
     def _enable_qqofficial_group_member_intents(self) -> None:
         for _platform_id, client, _identity in self._official_platforms():
             enable_qqofficial_group_member_intent(client)
+
+    async def _remember_qqofficial_group(
+        self,
+        bot: Any,
+        group_openid: str,
+    ) -> dict[str, Any] | None:
+        normalized = str(group_openid or "").strip()
+        if bot is None or not normalized:
+            return None
+        try:
+            info = await fetch_qqofficial_group_info(
+                bot,
+                group_openid=normalized,
+            )
+        except GroupBaselineError as exc:
+            item = self._official_group_catalog.setdefault(
+                normalized,
+                {
+                    "group_openid": normalized,
+                    "group_name": "",
+                    "qq_group_number": "",
+                    "member_count": None,
+                    "error": self.service.safe_error(exc)
+                    if self.service
+                    else str(exc),
+                },
+            )
+            item["error"] = (
+                self.service.safe_error(exc) if self.service else str(exc)
+            )
+            return item
+        item = {
+            "group_openid": info.group_openid,
+            "group_name": info.group_name,
+            "qq_group_number": info.qq_group_number,
+            "member_count": info.member_count,
+            "error": "",
+        }
+        self._official_group_catalog[normalized] = item
+        return item
+
+    async def _official_group_choices(self) -> list[dict[str, Any]]:
+        platforms = self._official_platforms()
+        if len(platforms) != 1 or platforms[0][1] is None:
+            return [
+                {
+                    **item,
+                    "selected": bool(
+                        self.config
+                        and item["group_openid"] in self.config.enabled_group_ids
+                    ),
+                }
+                for key, item in sorted(
+                    self._official_group_catalog.items(), key=lambda pair: pair[0]
+                )
+            ]
+        _platform_id, bot, _identity = platforms[0]
+        group_ids = set(self._official_group_catalog)
+        if self.config is not None:
+            group_ids.update(self.config.enabled_group_ids)
+        if self.database is not None:
+            group_ids.update(await self.database.list_qqofficial_group_ids())
+        for group_id in sorted(group_ids, key=str):
+            await self._remember_qqofficial_group(bot, group_id)
+        result: list[dict[str, Any]] = []
+        selected = self.config.enabled_group_ids if self.config else frozenset()
+        for group_id in sorted(self._official_group_catalog, key=str):
+            item = dict(self._official_group_catalog[group_id])
+            item["selected"] = group_id in selected
+            result.append(item)
+        return result
 
     async def _record_qqofficial_join_and_welcome(
         self,

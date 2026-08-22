@@ -13,6 +13,7 @@ from newapi_gift.qqofficial import (
     INTERACTION_EVENT_INTENT,
     _request_member_page,
     enable_qqofficial_group_member_intent,
+    fetch_qqofficial_group_info,
     fetch_qqofficial_group_member_snapshot,
     install_qqofficial_event_parsers,
     is_qqofficial_platform,
@@ -152,6 +153,58 @@ async def test_member_api_prefers_get_and_falls_back_to_legacy_post(
     assert [method for method, _ in http.calls] == ["GET", "POST"]
     assert http.calls[0][1]["params"] == {"start_index": 0, "limit": 500}
     assert http.calls[1][1]["json"] == {"start_index": 0, "limit": 500}
+
+
+@pytest.mark.asyncio
+async def test_group_info_uses_official_get_endpoint_and_parses_catalog_fields() -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    class Route:
+        def __init__(self, method: str, path: str, **params: Any) -> None:
+            self.method = method
+            self.path = path
+            self.params = params
+
+    class Http:
+        async def request(self, route: Route, **kwargs: Any) -> Any:
+            calls.append((route.method, kwargs))
+            return {
+                "group_openid": "group-openid",
+                "group_name": "新人礼测试群",
+                "group_number": "123456789",
+                "member_count": 42,
+            }
+
+    class Api:
+        _http = Http()
+
+    botpy = types.ModuleType("botpy")
+    http_module = types.ModuleType("botpy.http")
+    http_module.Route = Route
+    botpy.http = http_module
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setitem(sys.modules, "botpy", botpy)
+        monkeypatch.setitem(sys.modules, "botpy.http", http_module)
+        info = await fetch_qqofficial_group_info(
+            types.SimpleNamespace(api=Api()),
+            group_openid="group-openid",
+        )
+    finally:
+        monkeypatch.undo()
+    assert info.group_name == "新人礼测试群"
+    assert info.qq_group_number == "123456789"
+    assert info.member_count == 42
+    assert calls == [("GET", {})]
+
+
+@pytest.mark.asyncio
+async def test_group_info_rejects_traditional_numeric_qq_group_number() -> None:
+    with pytest.raises(GroupBaselineError, match="传统数字 QQ 群号"):
+        await fetch_qqofficial_group_info(
+            types.SimpleNamespace(),
+            group_openid="123456789",
+        )
 
 
 def test_official_intents_preserve_existing_bits() -> None:

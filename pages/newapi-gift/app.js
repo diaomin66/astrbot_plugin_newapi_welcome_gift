@@ -275,6 +275,7 @@ const state = {
   filters: {},
   rows: [],
   loading: 0,
+  officialGroups: [],
 };
 
 const elements = {
@@ -303,6 +304,7 @@ const elements = {
   configurationDetails: document.getElementById("configurationDetails"),
   databaseDetails: document.getElementById("databaseDetails"),
   groupSecurityDetails: document.getElementById("groupSecurityDetails"),
+  officialGroups: document.getElementById("officialGroups"),
   backupDetails: document.getElementById("backupDetails"),
   backupInventory: document.getElementById("backupInventory"),
   siteHistory: document.getElementById("siteHistory"),
@@ -1120,6 +1122,37 @@ function renderHealth() {
 
   renderBackupInventory(backupInventory);
   renderSiteHistory(overview.sites || []);
+  renderOfficialGroups();
+}
+
+function renderOfficialGroups() {
+  if (!elements.officialGroups) return;
+  clearElement(elements.officialGroups);
+  if (!state.officialGroups.length) {
+    elements.officialGroups.appendChild(
+      emptyState("暂未发现群事件；请先让机器人在目标群产生事件。", true),
+    );
+    return;
+  }
+  state.officialGroups.forEach((group) => {
+    const row = document.createElement("article");
+    row.className = "activity-item";
+    const copy = document.createElement("div");
+    copy.className = "activity-copy";
+    const title = document.createElement("strong");
+    title.textContent = `${group.group_name || "未返回群名"}${group.selected ? " · 已选中" : ""}`;
+    const detail = document.createElement("span");
+    detail.textContent = [
+      `QQ群号：${group.qq_group_number || "官方接口未返回"}`,
+      `OpenID：${group.group_openid}`,
+      group.member_count == null ? "" : `成员数：${formatNumber(group.member_count)}`,
+      group.error ? `错误：${group.error}` : "可用于 enabled_group_ids",
+    ].filter(Boolean).join(" · ");
+    detail.title = detail.textContent;
+    copy.append(title, detail);
+    row.appendChild(copy);
+    elements.officialGroups.appendChild(row);
+  });
 }
 
 function renderLedger(element, entries) {
@@ -1414,9 +1447,14 @@ async function loadTable() {
 async function loadOverview(refreshRemote = false) {
   setLoading(true);
   try {
-    state.overview = await apiGet("page/overview", {
-      refresh_remote: refreshRemote ? "1" : "0",
-    });
+    const [overview, groups] = await Promise.all([
+      apiGet("page/overview", {
+        refresh_remote: refreshRemote ? "1" : "0",
+      }),
+      apiGet("page/groups"),
+    ]);
+    state.overview = overview;
+    state.officialGroups = Array.isArray(groups) ? groups : [];
     const generatedAt = state.overview.generated_at || Math.floor(Date.now() / 1000);
     elements.lastUpdated.textContent = `更新于 ${formatTimestamp(generatedAt)}`;
     renderOverview();

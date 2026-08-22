@@ -114,7 +114,7 @@ def test_astrbot_namespace_package_import_resolves_internal_modules(
             "data.plugins.astrbot_plugin_newapi_welcome_gift.main"
         )
         assert module.PLUGIN_NAME == "astrbot_plugin_newapi_welcome_gift"
-        assert module.PLUGIN_VERSION == "1.2.0"
+        assert module.PLUGIN_VERSION == "1.2.1"
         """
     )
     environment = dict(os.environ)

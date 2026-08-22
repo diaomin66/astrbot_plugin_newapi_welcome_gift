@@ -8,6 +8,8 @@ New API 站点的一次性新人额度插件。
 - 首次配置 New API 管理员 PAT 后，完整分页采集站点已有用户 ID，整批成功后才开放领取。
 - 配置白名单群 OpenID 后，通过 QQ 官方机器人 API v2 群成员接口采集所有当前成员 OpenID。
   配置时已在任一白名单群内的成员 OpenID 会永久禁领。
+- 使用 `/新人礼管理 群列表` 或 Page 的“机器人所在官方群”自动读取机器人已观察到的群，
+  显示群名、OpenID、成员数和官方接口可返回的数字 QQ 群号，复制 OpenID 配置白名单。
 - 群成员列表属于目标应用的白名单/内邀能力；接口权限或方法不匹配时插件不会降级猜测成员，领取保持锁定。
 - 使用官方 `GROUP_MEMBER_ADD` 事件记录真实入群时间；`GROUP_MEMBER_REMOVE`、机器人进退群、
   群主动消息开关事件均写入审计。成员事件订阅失败时领取保持关闭。
@@ -48,6 +50,8 @@ New API 站点的一次性新人额度插件。
 
 接口依据见 [docs/newapi-compatibility.md](docs/newapi-compatibility.md)。
 
+QQ 官方机器人群目录与标识说明见 [docs/qq-official-groups.md](docs/qq-official-groups.md)。
+
 QQ 官方群成员事件参考：[GROUP_MEMBER_ADD](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_member_add.html)、
 [GROUP_MEMBER_REMOVE](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_member_remove.html)。
 
@@ -72,7 +76,7 @@ QQ 官方群成员事件参考：[GROUP_MEMBER_ADD](https://bot.q.qq.com/wiki/de
 | `newapi_admin_pat` | 管理员系统访问令牌；拒绝普通 `sk-` 中转密钥。 |
 | `newapi_admin_user_id` | 可选。仅旧版或旧鉴权分支需要；出现 `New-Api-User header not provided` 时填写 PAT 所属管理员的数字用户 ID。 |
 | `gift_amount` | 十进制美元等值金额；按 `500000 quota / 单位` 精确换算。 |
-| `enabled_group_ids` | QQ 官方机器人 `group_openid` 白名单，不是传统 QQ 群号；新增或更换群配置后，群成员基线完成前关闭领取。 |
+| `enabled_group_ids` | QQ 官方机器人 `group_openid` 白名单，不是传统 QQ 群号。先用 `/新人礼管理 群列表` 或 Page 群目录复制；新增或更换群配置后，群成员基线完成前关闭领取。 |
 | `claim_keyword` | 领取关键词，默认“新人礼”。 |
 | `claim_window_days` | 入群后领取期限，默认 7 天。 |
 | `welcome_template` | 欢迎模板，支持 `{at}`、`{nickname}`、`{keyword}`、`{deadline_days}`、`{site_url}`。 |

@@ -236,3 +236,27 @@
 ### Notes
 
 - 回滚方式：执行 `git revert <本轮提交哈希>`；回滚后恢复上一版成员列表请求策略。
+
+## 2026-08-22 - Task: QQ 官方机器人群自动发现与 OpenID 校验
+
+### What was done
+
+- 新增官方 `GET /v2/groups/{group_openid}/info` 调用，自动解析群名、成员数和接口可返回的数字 QQ 群号，并拒绝把传统数字 QQ 群号当作 `group_openid`。
+- 新增 `/新人礼管理 群列表` 和 Page 群目录；群事件会持久化已观察到的群 OpenID，管理员可复制正确 OpenID 配置白名单。
+- 群基线刷新前先校验群信息，错误提示明确指向群列表，不再让错误群标识进入成员快照请求。
+- 保持成员全量接口的严格安全策略：该接口无权限时继续锁定领取，不以群人数、入群申请或消息事件伪造成员基线。
+- 更新配置 Schema、README、群标识操作文档和插件版本至 `1.2.1`。
+
+### Testing
+
+- `python -m pytest -q`：全量通过。
+- `python -m ruff check .`：通过。
+- `python -m py_compile main.py` 与 `newapi_gift` 全部 Python 文件编译：通过。
+- `node --check pages\\newapi-gift\\app.js`：通过。
+- `python -m json.tool _conf_schema.json`：通过。
+- `git diff --check`：通过。
+
+### Notes
+
+- 变更文件：`main.py`、`newapi_gift/qqofficial.py`、`newapi_gift/database.py`、`pages/newapi-gift/index.html`、`pages/newapi-gift/app.js`、`_conf_schema.json`、`README.md`、`docs/qq-official-groups.md`、`metadata.yaml`、`pyproject.toml`、`tests/test_qqofficial.py`、`tests/test_plugin_import.py`。
+- 回滚方式：执行 `git revert <本轮提交哈希>`；回滚后仍需使用正确的 `group_openid`，并恢复上一版群目录显示逻辑。

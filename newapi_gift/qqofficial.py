@@ -26,6 +26,17 @@ class QQOfficialGroupEvent:
     username: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class QQOfficialGroupInfo:
+    """官方 QQ 群基本信息；群 OpenID 是官方 API 的唯一稳定标识。"""
+
+    group_openid: str
+    group_name: str
+    qq_group_number: str
+    member_count: int | None
+    raw: dict[str, Any]
+
+
 def install_qqofficial_event_parsers() -> None:
     """为旧版 botpy 注册官方文档已公开但 SDK 尚未建模的群事件。"""
     try:
@@ -68,6 +79,89 @@ def enable_qqofficial_group_member_intent(bot: Any) -> None:
 
 def is_qqofficial_platform(name: str) -> bool:
     return str(name or "") in {"qq_official", "qq_official_webhook"}
+
+
+async def fetch_qqofficial_group_info(
+    bot: Any,
+    *,
+    group_openid: str,
+    timeout_seconds: float = 10,
+) -> QQOfficialGroupInfo:
+    """通过官方 GET /v2/groups/{group_openid}/info 校验并读取群信息。"""
+    normalized = str(group_openid or "").strip()
+    if not normalized:
+        raise GroupBaselineError("QQ 官方机器人群 OpenID 为空。")
+    if normalized.isdigit():
+        raise GroupBaselineError(
+            "配置填入了传统数字 QQ 群号；QQ 官方机器人 API 必须使用 group_openid。"
+        )
+
+    async def request() -> Any:
+        api = getattr(bot, "api", None)
+        direct = getattr(api, "get_group_info", None)
+        if callable(direct):
+            return await direct(group_openid=normalized)
+        try:
+            from botpy.http import Route
+        except ImportError as exc:
+            raise GroupBaselineError(
+                "当前 AstrBot 未提供 QQ 官方机器人 botpy，无法读取群信息。"
+            ) from exc
+        http = getattr(api, "_http", None)
+        request_method = getattr(http, "request", None)
+        if not callable(request_method):
+            raise GroupBaselineError("QQ 官方机器人客户端不支持群信息 API。")
+        route = Route(
+            "GET",
+            "/v2/groups/{group_openid}/info",
+            group_openid=normalized,
+        )
+        return await request_method(route)
+
+    try:
+        value = await asyncio.wait_for(
+            request(), timeout=max(float(timeout_seconds), 0.1)
+        )
+    except TimeoutError as exc:
+        raise GroupBaselineError("QQ 官方机器人群信息 API 调用超时。") from exc
+    except GroupBaselineError:
+        raise
+    except Exception as exc:
+        raise GroupBaselineError(f"QQ 官方机器人群信息 API 调用失败：{exc}") from exc
+
+    payload = value if isinstance(value, dict) else {}
+    data = payload.get("data")
+    if isinstance(data, dict):
+        payload = data
+    if not payload:
+        raise GroupBaselineError("QQ 官方机器人群信息 API 返回空数据。")
+    returned_openid = str(
+        payload.get("group_openid")
+        or payload.get("openid")
+        or normalized
+    ).strip()
+    if returned_openid != normalized:
+        raise GroupBaselineError("QQ 官方机器人群信息与配置的群 OpenID 不一致。")
+    name = str(
+        payload.get("group_name")
+        or payload.get("name")
+        or payload.get("groupName")
+        or ""
+    ).strip()
+    number = _first_numeric_group_number(payload)
+    member_count = _optional_int(
+        payload.get("member_count")
+        or payload.get("memberCount")
+        or payload.get("group_member_num")
+        or payload.get("member_num")
+    )
+    return QQOfficialGroupInfo(
+        group_openid=normalized,
+        group_name=name,
+        qq_group_number=number,
+        member_count=member_count,
+        raw=dict(payload),
+    )
 
 
 async def fetch_qqofficial_group_member_snapshot(
@@ -269,6 +363,29 @@ def _member_openid(value: Any) -> str:
             or getattr(value, "id", None)
         )
     return str(raw or "").strip()
+
+
+def _first_numeric_group_number(value: dict[str, Any]) -> str:
+    for key in (
+        "group_number",
+        "qq_group_number",
+        "qq_group_id",
+        "group_code",
+        "number",
+        "group_id",
+    ):
+        candidate = str(value.get(key) or "").strip()
+        if candidate.isdigit() and int(candidate) > 0:
+            return candidate
+    return ""
+
+
+def _optional_int(value: Any) -> int | None:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed >= 0 else None
 
 
 def _is_method_error(exc: BaseException) -> bool:

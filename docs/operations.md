@@ -5,7 +5,9 @@
 1. New API 管理员 PAT 对应账号已启用并保持管理员权限；旧版站点同时记录该账号数字用户 ID。
 2. 站点为 HTTPS，公网证书可正常校验。
 3. AstrBot 已连接一个 QQ 官方机器人 WebSocket 或统一 Webhook 实例。
-4. 机器人已加入所有白名单群，并在 QQ 开放平台启用群消息、群成员事件（`GROUP_MEMBER_EVENT`）；如目标账号具备群管理权限，插件会调用：
+4. 先让机器人在目标群产生群事件，执行 `/新人礼管理 群列表` 或打开 Page 群目录，复制正确的 `group_openid`；传统数字 QQ 群号不能直接填入配置。
+5. 机器人已加入所有白名单群，并在 QQ 开放平台启用群消息、群成员事件（`GROUP_MEMBER_EVENT`）；插件会调用：
+   - `GET /v2/groups/{group_openid}/info`（群名、成员数和可返回的群号字段）
    - `GET /v2/groups/{group_openid}/members?start_index=0&limit=500`（当前白名单服务）
    - 旧版内邀服务兼容 `POST /v2/groups/{group_openid}/members`
    - `GROUP_ADD_ROBOT`
@@ -14,14 +16,14 @@
    - `GROUP_MSG_REJECT`
    - `GROUP_MEMBER_ADD`
    - `GROUP_MEMBER_REMOVE`
-5. `external_backup_dir` 位于独立磁盘、NAS 或同步目录，AstrBot 进程有写权限。
-6. Page 只能从 AstrBot Dashboard 登录会话打开。
+6. `external_backup_dir` 位于独立磁盘、NAS 或同步目录，AstrBot 进程有写权限。
+7. Page 只能从 AstrBot Dashboard 登录会话打开。
 
 ## 首次启动
 
 1. 填写全部必需配置并重载插件。
 2. 等待 New API 历史用户基线完成。
-3. 等待所有白名单群的稳定成员快照完成。
+3. 等待所有白名单群的稳定成员快照完成。若成员列表接口返回“应用无接口访问权限”，领取会保持锁定；这是官方私域/白名单权限限制，不能用群人数或入群申请替代。
 4. 执行：
 
    ```text

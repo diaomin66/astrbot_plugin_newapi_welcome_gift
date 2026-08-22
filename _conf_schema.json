@@ -27,7 +27,7 @@
     "description": "启用新人礼的 QQ 官方机器人群 OpenID 白名单",
     "type": "list",
     "default": [],
-    "hint": "填写 QQ 官方机器人 API v2 的 group_openid，不是传统 QQ 群号。首次配置会采集所有群的当前成员 OpenID 并永久禁领；任一群快照失败时关闭领取。"
+    "hint": "不要手填传统 QQ 群号。机器人连接后使用 /新人礼管理 群列表，或打开 Page 的‘机器人所在官方群’，复制对应 group_openid 再粘贴选择。官方 API 没有公开的全量群列表接口，插件会从机器人群事件恢复已发现群并调用 GET /v2/groups/{group_openid}/info 显示群名、成员数及可返回的数字群号。首次配置会采集所有群的当前成员 OpenID 并永久禁领；任一群快照失败时关闭领取。"
   },
   "claim_keyword": {
     "description": "领取关键词",

@@ -1751,6 +1751,29 @@ class GiftDatabase:
                 created_at=created_at,
             )
 
+    async def list_qqofficial_group_ids(self) -> list[str]:
+        """从已持久化的官方群事件审计中恢复曾见过的群 OpenID。"""
+        cursor = await self.connection.execute(
+            """
+            SELECT details
+            FROM audit_events
+            WHERE kind LIKE 'qqofficial_%'
+            ORDER BY id
+            """
+        )
+        group_ids: set[str] = set()
+        async for row in cursor:
+            try:
+                details = json.loads(str(row["details"] or "{}"))
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(details, dict):
+                continue
+            group_id = str(details.get("group_openid") or "").strip()
+            if group_id:
+                group_ids.add(group_id)
+        return sorted(group_ids, key=str)
+
     async def record_backup(
         self,
         *,
