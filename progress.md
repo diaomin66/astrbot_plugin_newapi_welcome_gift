@@ -260,3 +260,21 @@
 
 - 变更文件：`main.py`、`newapi_gift/qqofficial.py`、`newapi_gift/database.py`、`pages/newapi-gift/index.html`、`pages/newapi-gift/app.js`、`_conf_schema.json`、`README.md`、`docs/qq-official-groups.md`、`metadata.yaml`、`pyproject.toml`、`tests/test_qqofficial.py`、`tests/test_plugin_import.py`。
 - 回滚方式：执行 `git revert <本轮提交哈希>`；回滚后仍需使用正确的 `group_openid`，并恢复上一版群目录显示逻辑。
+
+## 2026-08-22 - Task: 从群消息自动捕获官方群 OpenID
+
+### What was done
+
+- 群消息处理器现在会先记录事件中的群标识，再判断白名单，因此管理员在目标群发送一次 `/新人礼管理 群列表` 即可让插件捕获该群 OpenID。
+- 即使群基本信息接口暂时没有权限，已捕获的 OpenID 仍会出现在群目录中；不会把传统 QQ 群号转换或猜测成 OpenID。
+
+### Testing
+
+- `python -m pytest -q`：全量通过。
+- `python -m ruff check .`：通过。
+- `git diff --check`：通过。
+
+### Notes
+
+- 变更文件：`main.py`、`progress.md`。
+- 回滚方式：执行 `git revert <本轮提交哈希>`，恢复为仅依赖已持久化官方群事件的目录发现。

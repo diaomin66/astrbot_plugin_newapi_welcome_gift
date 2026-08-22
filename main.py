@@ -320,6 +320,11 @@ class NewApiWelcomeGiftPlugin(Star):
         if not is_qqofficial_platform(event.get_platform_name()):
             return
         event_group_id = str(event.get_group_id() or "").strip()
+        if event_group_id:
+            await self._remember_qqofficial_group(
+                getattr(event, "bot", None),
+                event_group_id,
+            )
         if (
             self.config is not None
             and event_group_id in self.config.enabled_group_ids
