@@ -604,7 +604,7 @@ class GiftDatabase:
                 for member_id in member_qq_ids
                 if str(member_id).strip()
             },
-            key=str,
+            key=int,
         )
         if not normalized_ids:
             raise ValueError("群成员基线不能为空。")
@@ -674,23 +674,24 @@ class GiftDatabase:
         if (
             not fingerprint.strip()
             or not platform_id.strip()
-            or not str(bot_self_id).strip()
+            or not str(bot_self_id).strip().isdigit()
+            or int(str(bot_self_id).strip()) <= 0
             or not normalized_groups
-            or any(not group_id for group_id in normalized_groups)
+            or any(not group_id.isdigit() for group_id in normalized_groups)
         ):
             raise ValueError("群成员基线配置参数无效。")
-        normalized_bot_self_id = str(bot_self_id).strip()
+        normalized_bot_self_id = str(int(str(bot_self_id).strip()))
         if not set(snapshots).issubset(set(normalized_groups)):
             raise ValueError("群成员快照包含未启用群。")
 
         normalized_snapshots: dict[str, list[str]] = {}
-        for group_id in sorted(snapshots, key=str):
+        for group_id in sorted(snapshots, key=int):
             members = sorted(
                 {
                     _normalize_qq_id(member_id)
                     for member_id in snapshots[group_id]
                 },
-                key=str,
+                key=int,
             )
             if not members:
                 raise ValueError(f"群 {group_id} 的成员快照为空。")
@@ -778,7 +779,7 @@ class GiftDatabase:
             previous_groups = {
                 str(group_id)
                 for group_id in previous_groups_raw
-                if str(group_id).strip()
+                if str(group_id).isdigit()
             } if isinstance(previous_groups_raw, list) else set()
             same_identity = (
                 metadata.get("active_group_baseline_platform_id") == platform_id
@@ -799,7 +800,7 @@ class GiftDatabase:
                     WHERE platform_id = ?
                       AND group_id IN ({placeholders})
                     """,
-                    (platform_id, *sorted(reusable_groups, key=str)),
+                    (platform_id, *sorted(reusable_groups, key=int)),
                 )
                 existing_groups = {
                     str(row["group_id"])
@@ -812,7 +813,7 @@ class GiftDatabase:
                     "群成员快照未完整覆盖新增、重新启用或机器人身份变化的群。"
                 )
 
-            for group_id in sorted(refresh_groups, key=str):
+            for group_id in sorted(refresh_groups, key=int):
                 members = normalized_snapshots[group_id]
                 await connection.execute(
                     """
@@ -854,7 +855,7 @@ class GiftDatabase:
                       AND group_id IN ({placeholders})
                     ORDER BY group_id
                     """,
-                    (platform_id, *sorted(reusable_groups, key=str)),
+                    (platform_id, *sorted(reusable_groups, key=int)),
                 )
                 states.extend(
                     [_group_baseline_from_row(row) async for row in reusable_cursor]
@@ -901,8 +902,8 @@ class GiftDatabase:
                     "bot_self_id": normalized_bot_self_id,
                     "group_ids": normalized_groups,
                     "group_count": len(normalized_groups),
-                    "refreshed_group_ids": sorted(refresh_groups, key=str),
-                    "reused_group_ids": sorted(reusable_groups, key=str),
+                    "refreshed_group_ids": sorted(refresh_groups, key=int),
+                    "reused_group_ids": sorted(reusable_groups, key=int),
                     "member_rows": sum(
                         len(members)
                         for members in normalized_snapshots.values()
@@ -964,7 +965,7 @@ class GiftDatabase:
             "group_ids": [
                 str(group_id)
                 for group_id in group_ids
-                if str(group_id).strip()
+                if str(group_id).isdigit()
             ],
         }
 
@@ -1750,29 +1751,6 @@ class GiftDatabase:
                 details=details,
                 created_at=created_at,
             )
-
-    async def list_qqofficial_group_ids(self) -> list[str]:
-        """从已持久化的官方群事件审计中恢复曾见过的群 OpenID。"""
-        cursor = await self.connection.execute(
-            """
-            SELECT details
-            FROM audit_events
-            WHERE kind LIKE 'qqofficial_%'
-            ORDER BY id
-            """
-        )
-        group_ids: set[str] = set()
-        async for row in cursor:
-            try:
-                details = json.loads(str(row["details"] or "{}"))
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(details, dict):
-                continue
-            group_id = str(details.get("group_openid") or "").strip()
-            if group_id:
-                group_ids.add(group_id)
-        return sorted(group_ids, key=str)
 
     async def record_backup(
         self,
@@ -3222,14 +3200,12 @@ def _append_exact_filter(
 
 def _normalize_qq_id(value: Any) -> str:
     raw = str(value or "").strip()
-    if not raw or len(raw) > 256 or any(ord(char) < 0x20 for char in raw):
-        raise ValueError("成员 OpenID 无效。")
-    if raw.isdigit():
-        normalized = str(int(raw))
-        if normalized == "0":
-            raise ValueError("成员 OpenID 无效。")
-        return normalized
-    return raw
+    if not raw.isdigit():
+        raise ValueError("QQ 必须是正整数。")
+    normalized = str(int(raw))
+    if normalized == "0":
+        raise ValueError("QQ 必须是正整数。")
+    return normalized
 
 
 def _normalize_newapi_user_id(value: Any) -> int:

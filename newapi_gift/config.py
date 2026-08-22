@@ -14,7 +14,7 @@ from .errors import ConfigError
 QUOTA_PER_UNIT = 500_000
 SQLITE_INT64_MAX = 9_223_372_036_854_775_807
 DEFAULT_WELCOME_TEMPLATE = (
-    "{at} 欢迎加入！请在 {deadline_days} 天内点击下方按钮，或发送 "
+    "{at} 欢迎加入！请在 {deadline_days} 天内发送 "
     "@机器人 {keyword} <New API ID> 领取新人礼。"
 )
 
@@ -133,9 +133,9 @@ def parse_group_ids(value: Any) -> frozenset[str]:
         raw_items = [part for part in str(value).replace("，", ",").split(",")]
     groups = frozenset(str(item).strip() for item in raw_items if str(item).strip())
     if not groups:
-        raise ConfigError("enabled_group_ids 至少需要配置一个 QQ 官方机器人群 OpenID。")
-    if any(len(group) > 128 for group in groups):
-        raise ConfigError("enabled_group_ids 中的群 OpenID 长度不能超过 128 个字符。")
+        raise ConfigError("enabled_group_ids 至少需要配置一个群号。")
+    if any(not group.isdigit() for group in groups):
+        raise ConfigError("enabled_group_ids 只能包含数字群号。")
     return groups
 
 

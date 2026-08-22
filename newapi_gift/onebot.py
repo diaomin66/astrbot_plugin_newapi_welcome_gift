@@ -28,20 +28,16 @@ def group_baseline_fingerprint(
     normalized_groups = sorted({str(group_id).strip() for group_id in group_ids})
     if (
         not normalized_platform
-        or not normalized_self_id
+        or not normalized_self_id.isdigit()
+        or int(normalized_self_id) <= 0
         or not normalized_groups
-        or any(not group_id for group_id in normalized_groups)
+        or any(not group_id.isdigit() for group_id in normalized_groups)
     ):
         return ""
-    # QQ 官方机器人身份是 AppID/OpenID 字符串；旧 OneBot 身份仍兼容数字规范化。
-    try:
-        normalized_identity = str(int(normalized_self_id))
-    except ValueError:
-        normalized_identity = normalized_self_id
     payload = (
         normalized_platform
         + "\n"
-        + normalized_identity
+        + str(int(normalized_self_id))
         + "\n"
         + "\n".join(normalized_groups)
     )

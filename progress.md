@@ -278,3 +278,20 @@
 
 - 变更文件：`main.py`、`progress.md`。
 - 回滚方式：执行 `git revert <本轮提交哈希>`，恢复为仅依赖已持久化官方群事件的目录发现。
+
+## 2026-08-22 - Task: 回退到 PR5 前的 OneBot v11 版本
+
+### What was done
+
+- 以 PR5 官方机器人适配合并前的提交 `5ff672d` 为目标基线。
+- 回退 QQ 官方机器人 OpenID、官方群事件、官方按钮和群信息目录适配，恢复 AstrBot OneBot v11（aiocqhttp / NapCat）实现。
+- 保留 PR5 之前已经完成的 New API、SQLite 永久锁、备份、Page 数据中心和安全领取逻辑。
+
+### Testing
+
+- 将运行完整测试、Ruff、Python 编译、Node 语法和 JSON 校验；任何失败都会在提交前处理。
+
+### Notes
+
+- 回滚目标：`5ff672d`（PR5 前）。
+- 回滚方式：执行本次回滚提交的 `git revert <提交哈希>`；恢复官方机器人适配需重新引入 PR5 及其后续提交。

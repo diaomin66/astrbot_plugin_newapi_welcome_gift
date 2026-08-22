@@ -1,47 +1,42 @@
 # AstrBot New API 新人礼
 
-面向 AstrBot 4.26.8+、QQ 官方机器人 API v2（WebSocket 或统一 Webhook）和单个
-New API 站点的一次性新人额度插件。
+面向 AstrBot 4.26.8、QQ OneBot v11（aiocqhttp / NapCat）和单个 New API
+站点的一次性新人额度插件。
 
 ## 核心能力
 
 - 首次配置 New API 管理员 PAT 后，完整分页采集站点已有用户 ID，整批成功后才开放领取。
-- 配置白名单群 OpenID 后，通过 QQ 官方机器人 API v2 群成员接口采集所有当前成员 OpenID。
-  配置时已在任一白名单群内的成员 OpenID 会永久禁领。
-- 使用 `/新人礼管理 群列表` 或 Page 的“机器人所在官方群”自动读取机器人已观察到的群，
-  显示群名、OpenID、成员数和官方接口可返回的数字 QQ 群号，复制 OpenID 配置白名单。
-- 群成员列表属于目标应用的白名单/内邀能力；接口权限或方法不匹配时插件不会降级猜测成员，领取保持锁定。
-- 使用官方 `GROUP_MEMBER_ADD` 事件记录真实入群时间；`GROUP_MEMBER_REMOVE`、机器人进退群、
-  群主动消息开关事件均写入审计。成员事件订阅失败时领取保持关闭。
-- 使用官方群消息 API 的 `<@member_openid>` 真实 @ 欢迎，并附带“领取新人礼”按钮。
-  用户点击后仍须发送纯数字 New API ID，欢迎模板可自定义。
-- 用户发送一次 `@机器人 新人礼 <New API数字ID>`；后台校验成员 OpenID 资格、ID 基线、账号状态和永久唯一约束后直接发放。
-- 单成员 OpenID 在插件全局永久只能建立一个领取锁；单站点 + New API ID 永久只能建立一个领取锁。
+- 配置白名单群后，通过 OneBot `get_group_member_list(no_cache=true)` 采集所有当前群成员。
+  安装时已在任一白名单群内的 QQ 会永久禁领。
+- 只认可插件实时观察到、且事件时间在接收前后 300 秒内的 `group_increase`。
+- 新人入群自动真实 `@` 欢迎，欢迎模板可自定义。
+- 用户发送一次 `@机器人 新人礼 <New API数字ID>`；后台校验 QQ 资格、ID 基线、账号状态和永久唯一约束后直接发放。
+- 单 QQ 在插件全局永久只能建立一个领取锁；单站点 + New API ID 永久只能建立一个领取锁。
 - 额度请求一旦发出，除 `HTTP 2xx + success:true` 外全部进入待核对并永久锁定，绝不自动重发。
 - 业务主库之外维护独立永久锁账本，恢复较旧主库时自动补回领取锁。
 - 提供 AstrBot Page：总览、趋势、群分布、健康状态、全部明细和 CSV 导出。
 
 ## 安全边界
 
-1. **单成员 OpenID 永久一次**：SQLite 全局唯一约束和独立锁账本双重保护。
+1. **单 QQ 永久一次**：SQLite 全局唯一约束和独立锁账本双重保护。
 2. **单 ID 永久一次**：同一站点内 `(site_key, newapi_user_id)` 唯一。
-3. **安装成员永久禁领**：初始群成员按成员 OpenID 全局检查，退群、换群、重新入群均不能绕过。
-4. **资格时间不可续期**：同一成员 OpenID 只保留首次有效入群资格，重复或跨群入群不会延长截止时间。
-5. **基线未完成即关闭领取**：New API 基线、群成员基线、平台实例或机器人 AppID 不一致时均 fail closed。
+3. **安装成员永久禁领**：初始群成员按 QQ 全局检查，退群、换群、重新入群均不能绕过。
+4. **资格时间不可续期**：同一 QQ 只保留首次有效入群资格，重复或跨群入群不会延长截止时间。
+5. **基线未完成即关闭领取**：New API 基线、群成员基线、平台实例或机器人 QQ 不一致时均 fail closed。
 6. **不确定结果不重试**：`success:false`、HTTP 5xx、超时、断线、解析失败均永久进入 `uncertain`。
 7. **敏感信息脱敏**：PAT、Authorization、token、secret、cookie 和升级前遗留验证码不会进入 Page、群消息或业务备份。
 8. **公网 TLS 强制校验**：公网 HTTPS 站点不能关闭证书校验，公网 HTTP 被拒绝。
 
 > 当前领取流程不再要求修改 New API 显示名，也不进行账号归属的二次证明。
-> 插件只能确认成员 OpenID 有资格且目标 ID 合格、未领取；提交别人的新 ID 会把额度发到对方账号，
-> 同时永久占用该成员 OpenID 和该 ID 的领取资格。
+> 插件只能确认 QQ 有资格且目标 ID 合格、未领取；提交别人的新 ID 会把额度发到对方账号，
+> 同时永久占用该 QQ 和该 ID 的领取资格。
 
 安全保证的详细范围见 [docs/security.md](docs/security.md)。
 
 ## 兼容范围
 
 - AstrBot：`>=4.26.8,<5`
-- QQ：官方机器人 API v2，AstrBot `qq_official` 或 `qq_official_webhook`
+- QQ：OneBot v11 aiocqhttp / NapCat
 - Python：`>=3.12`
 - New API：以 2026-07-31 官方主线
   `8461e5339d483f3c0699fb009567be9cec25846d` 为兼容基准
@@ -49,11 +44,6 @@ New API 站点的一次性新人额度插件。
 - 自动审计核对仅支持 USD / TOKENS 显示模式
 
 接口依据见 [docs/newapi-compatibility.md](docs/newapi-compatibility.md)。
-
-QQ 官方机器人群目录与标识说明见 [docs/qq-official-groups.md](docs/qq-official-groups.md)。
-
-QQ 官方群成员事件参考：[GROUP_MEMBER_ADD](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_member_add.html)、
-[GROUP_MEMBER_REMOVE](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_member_remove.html)。
 
 ## 安装
 
@@ -76,7 +66,7 @@ QQ 官方群成员事件参考：[GROUP_MEMBER_ADD](https://bot.q.qq.com/wiki/de
 | `newapi_admin_pat` | 管理员系统访问令牌；拒绝普通 `sk-` 中转密钥。 |
 | `newapi_admin_user_id` | 可选。仅旧版或旧鉴权分支需要；出现 `New-Api-User header not provided` 时填写 PAT 所属管理员的数字用户 ID。 |
 | `gift_amount` | 十进制美元等值金额；按 `500000 quota / 单位` 精确换算。 |
-| `enabled_group_ids` | QQ 官方机器人 `group_openid` 白名单，不是传统 QQ 群号。先用 `/新人礼管理 群列表` 或 Page 群目录复制；新增或更换群配置后，群成员基线完成前关闭领取。 |
+| `enabled_group_ids` | QQ 群白名单；新增或更换群配置后，群成员基线完成前关闭领取。 |
 | `claim_keyword` | 领取关键词，默认“新人礼”。 |
 | `claim_window_days` | 入群后领取期限，默认 7 天。 |
 | `welcome_template` | 欢迎模板，支持 `{at}`、`{nickname}`、`{keyword}`、`{deadline_days}`、`{site_url}`。 |
@@ -90,7 +80,7 @@ QQ 官方群成员事件参考：[GROUP_MEMBER_ADD](https://bot.q.qq.com/wiki/de
 @机器人 新人礼 <New API数字ID>
 ```
 
-点击欢迎消息中的按钮会提示领取格式；用户仍需发送一次包含纯数字 ID 的命令。后台完成全部资格与安全检查后预占 QQ 和 New API ID，再调用
+命令只需发送一次。后台完成全部资格与安全检查后预占 QQ 和 New API ID，再调用
 New API 增量额度接口。
 
 仅允许：
@@ -99,7 +89,7 @@ New API 增量额度接口。
 - `status=1` 的启用用户；
 - 返回 ID 与请求 ID 一致；
 - ID 不在历史基线、不在永久锁账本、未被其他 QQ 占用；
-- 成员 OpenID 不是安装时群成员，且仍在首次入群领取期限内。
+- QQ 不是安装时群成员，且仍在首次入群领取期限内。
 
 ## 管理命令
 

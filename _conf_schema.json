@@ -24,10 +24,10 @@
     "hint": "使用十进制美元等值金额；仅在远端 quota_per_unit 为 500000 时发放，换算结果必须是正整数且不超过 SQLite int64。"
   },
   "enabled_group_ids": {
-    "description": "启用新人礼的 QQ 官方机器人群 OpenID 白名单",
+    "description": "启用新人礼的 QQ 群白名单",
     "type": "list",
     "default": [],
-    "hint": "不要手填传统 QQ 群号。机器人连接后使用 /新人礼管理 群列表，或打开 Page 的‘机器人所在官方群’，复制对应 group_openid 再粘贴选择。官方 API 没有公开的全量群列表接口，插件会从机器人群事件恢复已发现群并调用 GET /v2/groups/{group_openid}/info 显示群名、成员数及可返回的数字群号。首次配置会采集所有群的当前成员 OpenID 并永久禁领；任一群快照失败时关闭领取。"
+    "hint": "首次配置会采集所有群的当前成员并永久禁领；任一群快照失败时关闭领取。新增、移除后重新添加群会重新建立完整群配置基线。"
   },
   "claim_keyword": {
     "description": "领取关键词",
@@ -44,12 +44,12 @@
       "max": 30,
       "step": 1
     },
-    "hint": "同一成员 OpenID 只使用官方 GROUP_MEMBER_ADD 记录的首次有效入群时间，重复、退群重进或跨群入群不会延长领取期限。"
+    "hint": "同一 QQ 只使用插件观察到的首次有效入群时间，重复、退群重进或跨群入群不会延长领取期限。"
   },
   "welcome_template": {
     "description": "入群欢迎内容",
     "type": "text",
-    "default": "{at} 欢迎加入！请在 {deadline_days} 天内点击下方按钮，或发送 @机器人 {keyword} <New API ID> 领取新人礼。",
+    "default": "{at} 欢迎加入！请在 {deadline_days} 天内发送 @机器人 {keyword} <New API ID> 领取新人礼。",
     "hint": "支持 {at}、{nickname}、{keyword}、{deadline_days}、{site_url}。缺少 {at} 时会自动前置 @。"
   },
   "external_backup_dir": {
