@@ -14,8 +14,11 @@ from .errors import ConfigError
 QUOTA_PER_UNIT = 500_000
 SQLITE_INT64_MAX = 9_223_372_036_854_775_807
 DEFAULT_WELCOME_TEMPLATE = (
-    "{at} **欢迎加入！**\n\n请在 **{deadline_days} 天内**点击下方按钮，或发送 "
-    "`{keyword} <New API ID>` 领取新人礼。"
+    "{at} **欢迎加入 Meinianda AI！** 🤖\n\n"
+    "🎁 **新人礼：${gift_amount}**\n"
+    "> 有效期：**{deadline_days} 天**\n"
+    "> 领取：点击下方按钮，或发送 `{keyword} 1`\n\n"
+    "🔗 [访问站点]({site_url})"
 )
 
 

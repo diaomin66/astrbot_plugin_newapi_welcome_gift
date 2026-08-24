@@ -25,7 +25,12 @@ if __package__:
         ConfigError,
         NewApiError,
     )
-    from .newapi_gift.messages import parse_claim_message, render_welcome_parts
+    from .newapi_gift.messages import (
+        normalize_markdown_line_breaks,
+        parse_claim_message,
+        remove_duplicate_bot_mentions,
+        render_welcome_parts,
+    )
     from .newapi_gift.page_api import GiftPageApi, page_error_payload
     from .newapi_gift.qqofficial import (
         enable_qqofficial_group_member_intent,
@@ -44,7 +49,12 @@ else:
         ConfigError,
         NewApiError,
     )
-    from newapi_gift.messages import parse_claim_message, render_welcome_parts
+    from newapi_gift.messages import (
+        normalize_markdown_line_breaks,
+        parse_claim_message,
+        remove_duplicate_bot_mentions,
+        render_welcome_parts,
+    )
     from newapi_gift.page_api import GiftPageApi, page_error_payload
     from newapi_gift.qqofficial import (
         enable_qqofficial_group_member_intent,
@@ -988,6 +998,7 @@ def _welcome_text(
             "keyword": config.claim_keyword,
             "deadline_days": config.claim_window_days,
             "site_url": config.base_url,
+            "gift_amount": format(config.gift_amount.normalize(), "f"),
         },
     )
     text_parts: list[str] = []
@@ -996,7 +1007,9 @@ def _welcome_text(
             text_parts.append(f'<qqbot-at-user id="{qq_id}" />')
         elif text:
             text_parts.append(text)
-    return "".join(text_parts)
+    return normalize_markdown_line_breaks(
+        remove_duplicate_bot_mentions("".join(text_parts))
+    )
 
 
 def _official_member_name(raw: Any) -> str:

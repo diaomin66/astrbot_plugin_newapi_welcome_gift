@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from newapi_gift.messages import parse_claim_message, render_welcome_parts
+from newapi_gift.messages import (
+    normalize_markdown_line_breaks,
+    parse_claim_message,
+    remove_duplicate_bot_mentions,
+    render_welcome_parts,
+)
 
 
 class At:
@@ -77,3 +82,17 @@ def test_welcome_markdown_preserves_formatting_and_literal_braces() -> None:
     assert "**领取方式**" in rendered
     assert "`新人礼 123`" in rendered
     assert '{"id": 123}' in rendered
+
+
+def test_markdown_line_breaks_are_explicit_but_code_fences_are_untouched() -> None:
+    rendered = normalize_markdown_line_breaks(
+        "第一行\n第二行\n\n```json\n{\"id\": 1}\n```"
+    )
+    assert "第一行  \n第二行" in rendered
+    assert "```json\n{\"id\": 1}\n```" in rendered
+
+
+def test_duplicate_literal_bot_mentions_are_removed() -> None:
+    assert remove_duplicate_bot_mentions("请在 7 天内@我并发送 @机器人") == (
+        "请在 7 天内并发送 "
+    )

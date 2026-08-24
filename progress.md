@@ -388,3 +388,25 @@
 
 - 变更文件：`newapi_gift/messages.py`、`newapi_gift/config.py`、`_conf_schema.json`、`README.md`、`docs/operations.md`、`tests/test_messages.py`、`progress.md`。
 - 回滚方式：执行 `git revert <本轮提交哈希>`；回滚前保留当前配置和数据库备份。
+
+## 2026-08-24 - Task: 优化 QQ 官方 Markdown 欢迎消息换行与布局
+
+### What was done
+
+- 普通欢迎模板换行统一转换为 QQ 官方 Markdown 可识别的硬换行，空行和 fenced code block 保持原样。
+- 兼容旧版自定义模板，自动移除 `{at}` 后重复出现的 `@我` 或 `@机器人`，避免 QQ 客户端生成异常的 `mqqapi://markdown/mention` 文本。
+- 将默认欢迎内容整理为欢迎、礼金、领取方式和站点四个紧凑区块，并同步更新配置 Schema、README 和运维说明。
+- 增加重复机器人 @ 清理回归测试，保持 UTF-8 中文配置与文档。
+
+### Testing
+
+- `python -m pytest -q`：全量通过。
+- `python -m ruff check .`：通过。
+- `node --check pages\\newapi-gift\\app.js`：通过。
+- `python -m json.tool _conf_schema.json`：通过。
+- `git diff --check`：通过。
+
+### Notes
+
+- 变更文件：`newapi_gift/messages.py`、`main.py`、`newapi_gift/config.py`、`_conf_schema.json`、`README.md`、`docs/operations.md`、`tests/test_messages.py`、`progress.md`。
+- 回滚方式：执行 `git revert <本轮提交哈希>`；回滚前保留当前插件配置和数据库备份。

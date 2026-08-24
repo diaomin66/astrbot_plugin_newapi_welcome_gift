@@ -87,3 +87,27 @@ def render_welcome_parts(
         if index < source.count("{at}"):
             parts.append(("at", ""))
     return parts
+
+
+def normalize_markdown_line_breaks(content: str) -> str:
+    """Make configured Markdown line breaks explicit for QQ's renderer."""
+    normalized = str(content or "").replace("\r\n", "\n").replace("\r", "\n")
+    lines = normalized.split("\n")
+    result: list[str] = []
+    in_fence = False
+    for line in lines:
+        stripped = line.lstrip()
+        if stripped.startswith("```"):
+            result.append(line)
+            in_fence = not in_fence
+            continue
+        if in_fence or not line or line.endswith(("  ", "\\")):
+            result.append(line)
+            continue
+        result.append(line + "  ")
+    return "\n".join(result).strip()
+
+
+def remove_duplicate_bot_mentions(content: str) -> str:
+    """Remove literal self-mentions that duplicate the official At segment."""
+    return re.sub(r"@(?:我|机器人)", "", str(content or ""))

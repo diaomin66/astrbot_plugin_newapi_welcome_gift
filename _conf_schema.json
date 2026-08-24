@@ -49,8 +49,8 @@
   "welcome_template": {
     "description": "入群欢迎 Markdown 内容",
     "type": "text",
-    "default": "{at} **欢迎加入！**\n\n请在 **{deadline_days} 天内**点击下方按钮，或发送 `{keyword} <New API ID>` 领取新人礼。",
-    "hint": "内容按 QQ 官方 Markdown 消息发送，支持标题、加粗、代码、列表和链接等 Markdown。支持 {at}、{nickname}、{keyword}、{deadline_days}、{site_url}；缺少 {at} 时会自动前置官方 @。Markdown 中的普通花括号会原样保留。"
+    "default": "{at} **欢迎加入 Meinianda AI！** 🤖\n\n🎁 **新人礼：${gift_amount}**\n> 有效期：**{deadline_days} 天**\n> 领取：点击下方按钮，或发送 `{keyword} 1`\n\n🔗 [访问站点]({site_url})",
+    "hint": "内容按 QQ 官方 Markdown 消息发送，支持标题、加粗、代码、列表和链接等 Markdown。支持 {at}、{nickname}、{keyword}、{deadline_days}、{site_url}、{gift_amount}；缺少 {at} 时会自动前置官方 @。插件会把普通换行转换为 Markdown 硬换行，代码块和普通花括号会原样保留；模板中的 @我/@机器人会自动移除，避免与真实 @ 重复。"
   },
   "external_backup_dir": {
     "description": "外部备份目录",

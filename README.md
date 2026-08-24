@@ -74,7 +74,7 @@ QQ 官方群成员事件参考：[GROUP_MEMBER_ADD](https://bot.q.qq.com/wiki/de
 | `enabled_group_ids` | QQ 官方机器人 `group_openid` 白名单，不是传统 QQ 群号；可从 Page“官方机器人群发现”复制。新增群从保存后的激活时间开始记录入群事件。 |
 | `claim_keyword` | 领取关键词，默认“新人礼”。 |
 | `claim_window_days` | 入群后领取期限，默认 7 天。 |
-| `welcome_template` | QQ 官方 Markdown 欢迎模板，支持标题、加粗、代码、列表、链接，以及 `{at}`、`{nickname}`、`{keyword}`、`{deadline_days}`、`{site_url}` 占位符。 |
+| `welcome_template` | QQ 官方 Markdown 欢迎模板，支持标题、加粗、代码、列表、链接，以及 `{at}`、`{nickname}`、`{keyword}`、`{deadline_days}`、`{site_url}`、`{gift_amount}` 占位符；插件会自动保留换行，并移除多余的 `@我`/`@机器人`。 |
 | `external_backup_dir` | 外部备份与永久锁安全副本目录。 |
 | `backup_time` | 每日备份的服务器本地时间，默认 `03:00`。 |
 | `tls_verify` | TLS 证书校验，默认开启。 |
