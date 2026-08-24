@@ -346,3 +346,23 @@
 
 - 变更文件：`main.py`、`newapi_gift/database.py`、`newapi_gift/service.py`、`newapi_gift/safety_ledger.py`、`newapi_gift/page_api.py`、`newapi_gift/qqofficial.py`、`pages/newapi-gift/`、`README.md`、`_conf_schema.json`、`metadata.yaml`、`docs/`、`tests/test_official_activation.py`。
 - 回滚方式：提交后执行 `git revert <本轮提交哈希>`；回滚前先备份 `newapi_gift.db`、`newapi_gift_permanent_locks.db` 及外部安全副本。
+
+## 2026-08-24 - Task: 修复官方机器人欢迎消息主动发送无权限
+
+### What was done
+
+- 修复 `GROUP_MEMBER_ADD` 欢迎发送未携带官方事件 `event_id` 的问题；现在优先作为事件被动响应发送，不再被 QQ 误判为无触发来源的主动消息。
+- 官方 Markdown 欢迎 @ 改为 `<qqbot-at-user id="..." />`，使用成员 OpenID 的官方消息格式。
+- 保留按钮、额度领取、数据库资格和永久锁逻辑不变；欢迎发送失败仍不会删除新人资格或永久锁数据。
+
+### Testing
+
+- `python -m pytest -q`：全量通过。
+- `python -m ruff check .`：通过。
+- `node --check pages\newapi-gift\app.js`：通过。
+- `git diff --check`：通过。
+
+### Notes
+
+- 变更文件：`main.py`、`progress.md`。
+- 回滚方式：执行 `git revert <本轮提交哈希>`；回滚前保留当前插件代码和数据库备份。

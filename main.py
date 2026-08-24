@@ -803,6 +803,7 @@ class NewApiWelcomeGiftPlugin(Star):
             qq_id=qq_id,
             joined_at=timestamp,
             nickname=_manage_event_value(manage_event, "username") or qq_id,
+            event_id=str(getattr(manage_event, "event_id", "") or "").strip(),
         )
 
     async def _on_qqofficial_group_member_remove(
@@ -912,6 +913,7 @@ class NewApiWelcomeGiftPlugin(Star):
         qq_id: str,
         joined_at: int,
         nickname: str,
+        event_id: str = "",
     ) -> None:
         assert self.service is not None
         assert self.database is not None
@@ -935,6 +937,7 @@ class NewApiWelcomeGiftPlugin(Star):
                 group_openid=group_id,
                 content=welcome_text,
                 claim_keyword=self.config.claim_keyword,
+                event_id=event_id,
             )
         except Exception:
             logger.exception("发送 New API 新人礼欢迎消息失败。")
@@ -990,7 +993,7 @@ def _welcome_text(
     text_parts: list[str] = []
     for kind, text in parts:
         if kind == "at":
-            text_parts.append(f"<@{qq_id}>")
+            text_parts.append(f'<qqbot-at-user id="{qq_id}" />')
         elif text:
             text_parts.append(text)
     return "".join(text_parts)
