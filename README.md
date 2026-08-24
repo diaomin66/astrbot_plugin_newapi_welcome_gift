@@ -10,8 +10,8 @@ New API 站点的一次性新人额度插件。
 - 保存白名单后只从该群激活时间开始计算资格，不调用受白名单限制的群成员列表接口，也不会把已有群成员批量写入禁领基线。
 - 使用官方 `GROUP_AND_C2C_EVENT` 接收群消息，并使用 `GROUP_MEMBER_EVENT` 的 `GROUP_MEMBER_ADD` 记录真实入群时间；`GROUP_MEMBER_REMOVE`、机器人进退群、
   群主动消息开关事件均写入审计。成员事件订阅失败时领取保持关闭。
-- 使用官方群消息 API 的 `<@member_openid>` 真实 @ 欢迎，并附带“领取新人礼”按钮。
-  用户点击后仍须发送纯数字 New API ID，欢迎模板可自定义。
+- 使用官方群消息 API 的官方 Markdown 消息和 `<qqbot-at-user id="member_openid" />` 真实 @ 欢迎，并附带“领取新人礼”按钮。
+  欢迎模板支持标题、加粗、代码、列表和链接等 Markdown；用户点击后仍须发送纯数字 New API ID。
 - 用户发送一次 `@机器人 新人礼 <New API数字ID>`；后台校验成员 OpenID 资格、ID 基线、账号状态和永久唯一约束后直接发放。
 - 单成员 OpenID 在插件全局永久只能建立一个领取锁；单站点 + New API ID 永久只能建立一个领取锁。
 - 额度请求一旦发出，除 `HTTP 2xx + success:true` 外全部进入待核对并永久锁定，绝不自动重发。
@@ -74,7 +74,7 @@ QQ 官方群成员事件参考：[GROUP_MEMBER_ADD](https://bot.q.qq.com/wiki/de
 | `enabled_group_ids` | QQ 官方机器人 `group_openid` 白名单，不是传统 QQ 群号；可从 Page“官方机器人群发现”复制。新增群从保存后的激活时间开始记录入群事件。 |
 | `claim_keyword` | 领取关键词，默认“新人礼”。 |
 | `claim_window_days` | 入群后领取期限，默认 7 天。 |
-| `welcome_template` | 欢迎模板，支持 `{at}`、`{nickname}`、`{keyword}`、`{deadline_days}`、`{site_url}`。 |
+| `welcome_template` | QQ 官方 Markdown 欢迎模板，支持标题、加粗、代码、列表、链接，以及 `{at}`、`{nickname}`、`{keyword}`、`{deadline_days}`、`{site_url}` 占位符。 |
 | `external_backup_dir` | 外部备份与永久锁安全副本目录。 |
 | `backup_time` | 每日备份的服务器本地时间，默认 `03:00`。 |
 | `tls_verify` | TLS 证书校验，默认开启。 |

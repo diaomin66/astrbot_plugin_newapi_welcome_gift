@@ -62,3 +62,18 @@ def test_welcome_always_contains_at_and_safe_placeholders() -> None:
     assert parts[0] == ("at", "")
     assert "欢迎 新人" in parts[1][1]
     assert "{unknown}" in parts[1][1]
+
+
+def test_welcome_markdown_preserves_formatting_and_literal_braces() -> None:
+    parts = render_welcome_parts(
+        "# 欢迎 {nickname}\n\n**领取方式**：`{keyword} 123`\n\n```json\n{\"id\": 123}\n```",
+        values={
+            "nickname": "新人",
+            "keyword": "新人礼",
+        },
+    )
+    rendered = "".join(text for kind, text in parts if kind == "text")
+    assert "# 欢迎 新人" in rendered
+    assert "**领取方式**" in rendered
+    assert "`新人礼 123`" in rendered
+    assert '{"id": 123}' in rendered

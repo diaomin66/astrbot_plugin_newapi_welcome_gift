@@ -74,20 +74,16 @@ def render_welcome_parts(
     parts: list[tuple[str, str]] = []
     for index, raw_part in enumerate(source.split("{at}")):
         if raw_part:
-            try:
-                rendered = raw_part.format_map(_SafeFormat(values))
-            except (ValueError, KeyError):
-                rendered = raw_part
+            # Use literal token replacement so Markdown braces, code blocks,
+            # and JSON examples are preserved instead of being parsed as format syntax.
+            rendered = raw_part
+            for key, value in values.items():
+                rendered = rendered.replace(
+                    "{" + str(key) + "}",
+                    str(value),
+                )
             if rendered:
                 parts.append(("text", rendered))
         if index < source.count("{at}"):
             parts.append(("at", ""))
     return parts
-
-
-class _SafeFormat(dict[str, Any]):
-    def __init__(self, values: Mapping[str, Any]) -> None:
-        super().__init__(values)
-
-    def __missing__(self, key: str) -> str:
-        return "{" + key + "}"

@@ -47,10 +47,10 @@
     "hint": "同一成员 OpenID 只使用官方 GROUP_MEMBER_ADD 记录的首次有效入群时间，重复、退群重进或跨群入群不会延长领取期限。"
   },
   "welcome_template": {
-    "description": "入群欢迎内容",
+    "description": "入群欢迎 Markdown 内容",
     "type": "text",
-    "default": "{at} 欢迎加入！请在 {deadline_days} 天内点击下方按钮，或发送 @机器人 {keyword} <New API ID> 领取新人礼。",
-    "hint": "支持 {at}、{nickname}、{keyword}、{deadline_days}、{site_url}。缺少 {at} 时会自动前置 @。"
+    "default": "{at} **欢迎加入！**\n\n请在 **{deadline_days} 天内**点击下方按钮，或发送 `{keyword} <New API ID>` 领取新人礼。",
+    "hint": "内容按 QQ 官方 Markdown 消息发送，支持标题、加粗、代码、列表和链接等 Markdown。支持 {at}、{nickname}、{keyword}、{deadline_days}、{site_url}；缺少 {at} 时会自动前置官方 @。Markdown 中的普通花括号会原样保留。"
   },
   "external_backup_dir": {
     "description": "外部备份目录",

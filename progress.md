@@ -366,3 +366,25 @@
 
 - 变更文件：`main.py`、`progress.md`。
 - 回滚方式：执行 `git revert <本轮提交哈希>`；回滚前保留当前插件代码和数据库备份。
+
+## 2026-08-24 - Task: 支持 Markdown 欢迎模板
+
+### What was done
+
+- 明确欢迎消息使用 QQ 官方 Markdown 消息类型，配置模板支持标题、加粗、代码、列表和链接。
+- 将官方成员 @ 统一使用 `<qqbot-at-user id="..." />`；缺少 `{at}` 时仍自动前置真实 @。
+- 将模板占位符从 `format_map` 改为精确 token 替换，Markdown 代码块、JSON 和普通花括号不会被误解析。
+- 更新配置 Schema、默认模板、README、运维文档和消息渲染回归测试。
+
+### Testing
+
+- `python -m pytest -q`：全量通过。
+- `python -m ruff check .`：通过。
+- `node --check pages\newapi-gift\app.js`：通过。
+- `python -m json.tool _conf_schema.json`：通过。
+- `git diff --check`：通过。
+
+### Notes
+
+- 变更文件：`newapi_gift/messages.py`、`newapi_gift/config.py`、`_conf_schema.json`、`README.md`、`docs/operations.md`、`tests/test_messages.py`、`progress.md`。
+- 回滚方式：执行 `git revert <本轮提交哈希>`；回滚前保留当前配置和数据库备份。

@@ -14,8 +14,8 @@ from .errors import ConfigError
 QUOTA_PER_UNIT = 500_000
 SQLITE_INT64_MAX = 9_223_372_036_854_775_807
 DEFAULT_WELCOME_TEMPLATE = (
-    "{at} 欢迎加入！请在 {deadline_days} 天内点击下方按钮，或发送 "
-    "@机器人 {keyword} <New API ID> 领取新人礼。"
+    "{at} **欢迎加入！**\n\n请在 **{deadline_days} 天内**点击下方按钮，或发送 "
+    "`{keyword} <New API ID>` 领取新人礼。"
 )
 
 

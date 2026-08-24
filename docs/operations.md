@@ -56,6 +56,21 @@ Page“配置与健康”会显示群激活状态。检查：
 
 修复连接、确认 intent 后重载插件。插件不会调用群成员列表接口；群激活从保存配置后的时间开始。
 
+## Markdown 欢迎模板
+
+`welcome_template` 会作为 QQ 官方 Markdown 群消息发送。例如：
+
+```markdown
+{at} **欢迎加入！**
+
+请在 **{deadline_days} 天内**点击按钮，或发送 `{keyword} <New API ID>`。
+
+- 站点：[{site_url}]({site_url})
+- 账号昵称：{nickname}
+```
+
+可使用标题、加粗、代码、列表和链接等官方支持的 Markdown；普通花括号不会被插件当作占位符处理。
+
 ## 待核对记录
 
 ```text
