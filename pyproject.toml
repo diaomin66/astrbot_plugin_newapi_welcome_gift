@@ -1,7 +1,7 @@
 [project]
 name = "astrbot-plugin-newapi-welcome-gift"
 version = "1.2.0"
-description = "AstrBot QQ OneBot v11 New API welcome gift plugin"
+description = "AstrBot QQ Official Bot API v2 New API welcome gift plugin"
 requires-python = ">=3.12"
 dependencies = [
   "aiosqlite>=0.20,<1",

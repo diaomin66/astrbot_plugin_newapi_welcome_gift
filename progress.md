@@ -319,3 +319,30 @@
 
 - 变更文件：`newapi_gift/database.py`、`newapi_gift/page_api.py`、`main.py`、`pages/newapi-gift/index.html`、`pages/newapi-gift/app.js`、`pages/newapi-gift/style.css`、`README.md`、`docs/architecture.md`、`docs/page.md`、`metadata.yaml`、`pyproject.toml`、`newapi_gift/client.py`、相关测试文件。
 - 回滚方式：执行 `git revert <本轮提交哈希>`；数据库会保留 Schema v5 数据，回滚代码前请先备份 `newapi_gift.db` 与永久锁账本。
+
+## 2026-08-24 - Task: QQ 官方机器人改为群事件激活资格
+
+### What was done
+
+- 恢复 QQ 官方机器人 API v2 平台入口，保留 WebSocket / 统一 Webhook、群成员事件解析、真实 @ 欢迎和官方按钮交互。
+- 移除运行时群成员全量同步与群成员列表接口依赖；白名单群通过 `GROUP_MEMBER_ADD`、群消息和机器人管理事件自动发现并记录 `group_openid`。
+- 新增 `group_activations` 和 `official_groups` 数据，保存群激活时间、群名、最近事件和最近成员 OpenID；Page 与 `/新人礼管理 群列表` 可查看和复制群 OpenID。
+- 只有激活时间之后收到的 `GROUP_MEMBER_ADD` 才建立 7 天新人资格；重复事件、退群重进、跨群重进不会延长资格。
+- 永久锁继续同时约束成员 OpenID 与 New API ID；独立永久锁账本和数据库现在兼容非数字官方 OpenID / 群 OpenID，旧版数字 QQ 数据仍保持规范化。
+- Page 新增“官方机器人群发现”数据集、筛选、分页和 CSV；旧群基线表仅保留兼容展示，不再作为官方运行时前置条件。
+- 同步更新配置 Schema、README、架构、运维、安全和 Page 文档，统一 UTF-8 中文说明。
+
+### Testing
+
+- `python -m pytest -q`：全量通过。
+- `python -m ruff check .`：通过。
+- `python -m py_compile main.py newapi_gift\*.py`：通过。
+- `node --check pages\newapi-gift\app.js`：通过。
+- `python -m json.tool _conf_schema.json`：通过。
+- `git diff --check`：通过。
+- 新增官方群激活、非数字成员 OpenID、群发现和永久锁回归测试。
+
+### Notes
+
+- 变更文件：`main.py`、`newapi_gift/database.py`、`newapi_gift/service.py`、`newapi_gift/safety_ledger.py`、`newapi_gift/page_api.py`、`newapi_gift/qqofficial.py`、`pages/newapi-gift/`、`README.md`、`_conf_schema.json`、`metadata.yaml`、`docs/`、`tests/test_official_activation.py`。
+- 回滚方式：提交后执行 `git revert <本轮提交哈希>`；回滚前先备份 `newapi_gift.db`、`newapi_gift_permanent_locks.db` 及外部安全副本。

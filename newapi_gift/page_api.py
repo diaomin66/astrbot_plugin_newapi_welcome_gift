@@ -33,6 +33,7 @@ PAGE_DATASETS = {
     "sites",
     "permanent_locks",
     "baseline_exemptions",
+    "official_groups",
 }
 PAGE_MAX_PAGE_SIZE = 200
 PAGE_EXPORT_MAX_ROWS = 50_000
@@ -175,6 +176,17 @@ EXPORT_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("operator", "操作人"),
         ("reason", "解锁原因"),
     ],
+    "official_groups": [
+        ("platform_id", "平台实例"),
+        ("group_id", "群 OpenID"),
+        ("group_name", "群名称"),
+        ("first_seen_at", "首次发现时间戳"),
+        ("last_seen_at", "最近事件时间戳"),
+        ("last_event_kind", "最近事件"),
+        ("last_member_openid", "最近成员 OpenID"),
+        ("active", "当前已激活"),
+        ("activated_at", "激活时间戳"),
+    ],
 }
 
 
@@ -243,6 +255,8 @@ class GiftPageApi:
                     ),
                     "member_rows": 0,
                     "unique_members": 0,
+                    "activation_total": 0,
+                    "activation_inactive": 0,
                 },
                 "database": self._database_file_payload(None),
                 "backups": self._backup_health_payload(config),
@@ -267,16 +281,9 @@ class GiftPageApi:
             )
         )
         latest_backup_task = asyncio.create_task(database.latest_backup())
-        group_baselines_task = asyncio.create_task(
-            database.dashboard_table(
-                "group_baselines",
-                page=1,
-                page_size=None,
-                now=generated_at,
-            )
-        )
-        group_metadata_task = asyncio.create_task(
-            database.get_active_group_baseline_metadata()
+        official_groups_task = asyncio.create_task(database.list_official_groups())
+        group_activation_stats_task = asyncio.create_task(
+            database.group_activation_stats()
         )
         remote_task = asyncio.create_task(
             self._remote_user_total(refresh=refresh_remote)
@@ -287,8 +294,8 @@ class GiftPageApi:
             ledger_health,
             sites,
             latest_backup,
-            group_baselines,
-            group_metadata,
+            official_groups,
+            group_activation_stats,
             remote,
         ) = await asyncio.gather(
             overview_task,
@@ -296,8 +303,8 @@ class GiftPageApi:
             ledger_health_task,
             sites_task,
             latest_backup_task,
-            group_baselines_task,
-            group_metadata_task,
+            official_groups_task,
+            group_activation_stats_task,
             remote_task,
         )
 
@@ -341,53 +348,51 @@ class GiftPageApi:
             else None
         )
         configured_groups = set(config.enabled_group_ids) if config else set()
-        group_platform_id = str(group_metadata.get("platform_id") or "")
-        group_bot_self_id = str(group_metadata.get("bot_self_id") or "")
-        expected_group_fingerprint = (
-            group_baseline_fingerprint(
-                group_platform_id,
-                group_bot_self_id,
-                configured_groups,
-            )
-            if group_platform_id and group_bot_self_id and configured_groups
-            else ""
-        )
-        group_security_ready = bool(
-            expected_group_fingerprint
-            and group_metadata.get("fingerprint") == expected_group_fingerprint
-            and set(group_metadata.get("group_ids") or []) == configured_groups
+        legacy_group_stats = (
+            await database.group_baseline_stats() if not official_groups else {}
         )
         active_group_rows = [
             row
-            for row in group_baselines["items"]
-            if str(row.get("platform_id") or "") == group_platform_id
-            and str(row.get("group_id") or "") in configured_groups
+            for row in official_groups
+            if str(row.get("group_id") or "") in configured_groups
         ]
         initialized_groups = {
             str(row["group_id"])
             for row in active_group_rows
+            if bool(row.get("active"))
         }
-        missing_groups = sorted(configured_groups - initialized_groups, key=int)
+        if not official_groups:
+            initialized_groups = (
+                set(configured_groups)
+                if legacy_group_stats.get("groups")
+                else set()
+            )
+        missing_groups = sorted(configured_groups - initialized_groups)
+        group_platform_id = (
+            str(active_group_rows[0].get("platform_id") or "")
+            if active_group_rows
+            else ""
+        )
+        group_bot_self_id = ""
+        group_security_ready = bool(configured_groups) and not missing_groups
+        if not official_groups:
+            group_security_ready = bool(configured_groups) and int(
+                legacy_group_stats.get("groups") or 0
+            ) >= len(configured_groups)
         group_security = {
             "ready": group_security_ready and not missing_groups,
             "platform_id": group_platform_id,
             "bot_self_id": group_bot_self_id,
-            "fingerprint": str(group_metadata.get("fingerprint") or ""),
+            "fingerprint": "event-time-activation",
             "configured_groups": len(configured_groups),
             "initialized_groups": len(initialized_groups),
             "missing_groups": missing_groups,
             "error": self._safe_text(self._group_security_error_provider()),
-            "member_rows": int(
-                counts.get("group_baseline_member_rows") or 0
-            ),
-            "unique_members": int(
-                counts.get("group_baseline_members") or 0
-            ),
-            "per_group": self._enrich_group_baseline_rows(
-                active_group_rows,
-                group_metadata=group_metadata,
-                config=config,
-            ),
+            "member_rows": int(legacy_group_stats.get("member_rows") or 0),
+            "unique_members": int(legacy_group_stats.get("unique_members") or 0),
+            "per_group": active_group_rows,
+            "activation_total": int(group_activation_stats.get("total") or 0),
+            "activation_inactive": int(group_activation_stats.get("inactive") or 0),
         }
         fully_ready = bool(
             service
@@ -398,7 +403,7 @@ class GiftPageApi:
             service.lock_reason
             if service and not service.ready
             else (
-                "全部白名单群的安装前成员基线尚未完整激活。"
+                "白名单群尚未完成激活；请确认官方机器人已收到群事件。"
                 if not group_security["ready"]
                 else ""
             )
@@ -412,7 +417,7 @@ class GiftPageApi:
                 "state": (
                     "ready"
                     if fully_ready
-                    else "group_baseline_locked"
+                    else "group_activation_pending"
                     if service and service.ready
                     else "locked"
                     if service
@@ -436,6 +441,7 @@ class GiftPageApi:
             "sites": site_rows,
             "active_site": active_site,
             "group_security": group_security,
+            "official_groups": official_groups,
             "database": {
                 **database_health,
                 **self._database_file_payload(database.path),

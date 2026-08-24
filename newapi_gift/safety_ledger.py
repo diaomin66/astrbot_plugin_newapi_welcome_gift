@@ -359,8 +359,8 @@ def _normalize_lock(lock: Mapping[str, Any]) -> dict[str, Any]:
             "base_url": str(lock["base_url"]).strip(),
             "newapi_user_id": int(lock["newapi_user_id"]),
             "platform_id": str(lock["platform_id"]).strip(),
-            "group_id": str(lock["group_id"]).strip(),
-            "qq_id": str(int(str(lock["qq_id"]).strip())),
+            "group_id": _normalize_identity(lock["group_id"], "群 OpenID"),
+            "qq_id": _normalize_identity(lock["qq_id"], "QQ/OpenID"),
             "amount_display": str(lock["amount_display"]),
             "amount_quota": int(lock["amount_quota"]),
             "submitted_at": int(lock["submitted_at"]),
@@ -376,14 +376,23 @@ def _normalize_lock(lock: Mapping[str, Any]) -> dict[str, Any]:
         or not normalized["base_url"]
         or normalized["newapi_user_id"] <= 0
         or not normalized["platform_id"]
-        or not normalized["group_id"].isdigit()
-        or int(normalized["group_id"]) <= 0
-        or int(normalized["qq_id"]) <= 0
         or normalized["amount_quota"] <= 0
         or normalized["submitted_at"] <= 0
     ):
         raise SafetyLedgerError("永久领取锁账本记录缺少有效安全字段。")
     return normalized
+
+
+def _normalize_identity(value: Any, name: str) -> str:
+    raw = str(value or "").strip()
+    if not raw or len(raw) > 128 or any(ord(char) < 32 for char in raw):
+        raise SafetyLedgerError(f"永久领取锁{name}无效。")
+    if raw.isdigit():
+        normalized = str(int(raw))
+        if normalized == "0":
+            raise SafetyLedgerError(f"永久领取锁{name}无效。")
+        return normalized
+    return raw
 
 
 async def _fetchone(

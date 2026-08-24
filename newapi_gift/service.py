@@ -18,7 +18,6 @@ from .errors import (
     NewApiError,
     NewApiRejectedError,
 )
-from .onebot import group_baseline_fingerprint
 from .security import redact_sensitive_text
 
 COMMON_USER_ROLE = 1
@@ -120,6 +119,18 @@ class GiftService:
                 snapshots=snapshots,
             )
 
+    async def activate_official_groups(
+        self,
+        *,
+        platform_id: str,
+        activated_at: int | None = None,
+    ) -> dict[str, int]:
+        return await self.database.sync_group_activations(
+            platform_id=platform_id,
+            group_ids=self.config.enabled_group_ids,
+            activated_at=activated_at,
+        )
+
     def safe_error(self, value: Any) -> str:
         return redact_sensitive_text(
             value,
@@ -136,15 +147,6 @@ class GiftService:
         joined_at: int | None = None,
     ) -> bool:
         timestamp = int(joined_at or time.time())
-        required_group_baseline = group_baseline_fingerprint(
-            platform_id,
-            bot_self_id,
-            self.config.enabled_group_ids,
-        )
-        if not await self.database.is_group_baseline_configuration_active(
-            required_group_baseline
-        ):
-            return False
         eligible_until = timestamp + self.config.claim_window_days * 86_400
         return await self.database.record_join(
             platform_id=platform_id,
@@ -190,33 +192,11 @@ class GiftService:
             return ClaimOutcome("not_ready", f"新人礼当前不可领取：{reason}")
         if group_id not in self.config.enabled_group_ids:
             return ClaimOutcome("wrong_group", "该群未启用新人礼。")
-        required_group_baseline = group_baseline_fingerprint(
-            platform_id,
-            bot_self_id,
-            self.config.enabled_group_ids,
-        )
-        if not await self.database.is_group_baseline_configuration_active(
-            required_group_baseline
-        ):
-            return ClaimOutcome(
-                "group_baseline_not_ready",
-                "全部白名单群的安装前成员基线尚未整批完成，为防止跨群绕过，当前全局暂停领取。",
-            )
-        group_baseline = await self.database.get_group_baseline(
-            platform_id=platform_id,
-            group_id=group_id,
-        )
-        if group_baseline is None:
-            return ClaimOutcome(
-                "group_baseline_not_ready",
-                "该群的安装前成员基线尚未完整建立，为防止误领，当前暂停领取。",
-            )
         if await self.database.is_group_baseline_member(qq_id):
             return ClaimOutcome(
                 "existing_group_member",
-                "你属于插件启用时已在群内的历史成员，不能领取新人礼。",
+                "该成员已存在于旧版群基线记录，不能领取新人礼。",
             )
-
         join = await self.database.get_valid_join(
             platform_id=platform_id,
             group_id=group_id,
@@ -268,7 +248,7 @@ class GiftService:
                 amount_display=_format_amount(self.config.gift_amount),
                 amount_quota=self.config.gift_quota,
                 submitted_at=timestamp,
-                group_baseline_fingerprint=required_group_baseline,
+                group_baseline_fingerprint="",
             )
         except ClaimConflictError as exc:
             return ClaimOutcome("reservation_conflict", str(exc))

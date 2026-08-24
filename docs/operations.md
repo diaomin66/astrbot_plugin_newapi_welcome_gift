@@ -4,11 +4,14 @@
 
 1. New API 管理员 PAT 对应账号已启用并保持管理员权限；旧版站点同时记录该账号数字用户 ID。
 2. 站点为 HTTPS，公网证书可正常校验。
-3. aiocqhttp / NapCat 已连接，且插件只发现一个可用机器人账号。
-4. 机器人在所有白名单群内，并能调用：
-   - `get_login_info`
-   - `get_group_info`
-   - `get_group_member_list(no_cache=true)`
+3. AstrBot 已连接一个 QQ 官方机器人 WebSocket 或统一 Webhook 实例。
+4. 机器人已加入所有白名单群，并在 QQ 开放平台启用群消息、群成员事件（`GROUP_AND_C2C_EVENT`、`GROUP_MEMBER_EVENT`）；插件监听：
+   - `GROUP_ADD_ROBOT`
+   - `GROUP_DEL_ROBOT`
+   - `GROUP_MSG_RECEIVE`
+   - `GROUP_MSG_REJECT`
+   - `GROUP_MEMBER_ADD`
+   - `GROUP_MEMBER_REMOVE`
 5. `external_backup_dir` 位于独立磁盘、NAS 或同步目录，AstrBot 进程有写权限。
 6. Page 只能从 AstrBot Dashboard 登录会话打开。
 
@@ -16,7 +19,7 @@
 
 1. 填写全部必需配置并重载插件。
 2. 等待 New API 历史用户基线完成。
-3. 等待所有白名单群的稳定成员快照完成。
+3. 在 Page“官方机器人群发现”确认群 OpenID，填入白名单后重载插件。
 4. 执行：
 
    ```text
@@ -28,26 +31,30 @@
    - `quota_per_unit = 500000`；
    - PAT 管理员身份已读取；
    - 站点基线人数合理；
-   - 群基线完成数等于配置群数；
+   - 群激活数等于配置群数；
    - 数据库和永久锁账本 Quick Check 为 `ok`；
    - 安全不变量全部为 0；
    - 外部永久锁副本健康。
 6. 执行 `/新人礼管理 立即备份`。
-7. 用一个全新 QQ 和一个基线后新建的普通 New API 用户做完整领取测试。
+7. 用一个在激活时间之后收到 `GROUP_MEMBER_ADD` 的官方机器人 `member_openid` 和一个基线后新建的普通 New API 用户做完整领取测试。
 8. 再次发送、换 ID、换群尝试，确认均被永久锁拒绝。
 
-## 群基线失败
+> QQ 官方机器人 API v2 已提供 `GROUP_MEMBER_ADD` / `GROUP_MEMBER_REMOVE` 事件。
+> 插件使用 `GROUP_MEMBER_ADD` 的官方时间戳建立资格；若运行环境未订阅该 intent，领取保持关闭，
+> 不会退回到普通发言推断入群时间。
 
-Page“配置与健康”会显示群基线错误。检查：
+## 群 OpenID 未发现或未激活
 
-- OneBot 是否在线；
-- 是否存在多个 aiocqhttp 账号造成歧义；
-- 机器人是否在目标群；
-- 成员列表两次强制刷新是否一致；
-- `member_count` 是否与成员集合数量一致；
-- 群号、机器人 QQ 或平台实例是否变化。
+Page“配置与健康”会显示群激活状态。检查：
 
-修复连接后重载插件。基线完整提交前领取始终关闭。
+- QQ 官方机器人客户端是否在线；
+- 是否存在多个官方机器人实例造成歧义；
+- 机器人是否在目标群并产生过群消息或群成员事件；
+- Page“官方机器人群发现”是否出现目标 `group_openid`；
+- 配置中的 OpenID 是否与 Page 记录完全一致；
+- 群 OpenID、机器人 AppID 或平台实例是否变化。
+
+修复连接、确认 intent 后重载插件。插件不会调用群成员列表接口；群激活从保存配置后的时间开始。
 
 ## 待核对记录
 
@@ -72,7 +79,7 @@ Page“配置与健康”会显示群基线错误。检查：
 
 官方最新版只需要管理员 PAT；出现该错误说明目标站点仍使用旧版或旧鉴权分支。
 在插件配置中填写 `newapi_admin_user_id`，值为该 PAT 所属管理员账号的数字 ID，
-然后重载插件。不要填写领取用户的 ID，也不要填写 QQ 号。
+然后重载插件。不要填写领取用户的 ID，也不要填写成员 OpenID。
 
 ## 备份策略
 

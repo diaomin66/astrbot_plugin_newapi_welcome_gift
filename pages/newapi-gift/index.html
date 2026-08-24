@@ -65,36 +65,40 @@
                 <span class="nav-index">05</span>
                 <span>新人资格</span>
               </button>
-              <button class="nav-item" data-dataset="group_baselines" type="button">
+              <button class="nav-item" data-dataset="official_groups" type="button">
                 <span class="nav-index">06</span>
+                <span>官方机器人群</span>
+              </button>
+              <button class="nav-item" data-dataset="group_baselines" type="button">
+                <span class="nav-index">07</span>
                 <span>群基线状态</span>
               </button>
               <button class="nav-item" data-dataset="group_members" type="button">
-                <span class="nav-index">07</span>
+                <span class="nav-index">08</span>
                 <span>初始群成员</span>
               </button>
               <button class="nav-item" data-dataset="baseline" type="button">
-                <span class="nav-index">08</span>
+                <span class="nav-index">09</span>
                 <span>New API 基线</span>
               </button>
               <button class="nav-item" data-dataset="challenges" type="button">
-                <span class="nav-index">09</span>
+                <span class="nav-index">10</span>
                 <span>历史验证记录</span>
               </button>
               <button class="nav-item" data-dataset="audit" type="button">
-                <span class="nav-index">10</span>
+                <span class="nav-index">11</span>
                 <span>审计事件</span>
               </button>
               <button class="nav-item" data-dataset="backups" type="button">
-                <span class="nav-index">11</span>
+                <span class="nav-index">12</span>
                 <span>备份记录</span>
               </button>
               <button class="nav-item" data-dataset="sites" type="button">
-                <span class="nav-index">12</span>
+                <span class="nav-index">13</span>
                 <span>站点档案</span>
               </button>
               <button class="nav-item" data-dataset="baseline_exemptions" type="button">
-                <span class="nav-index">13</span>
+                <span class="nav-index">14</span>
                 <span>基线解锁记录</span>
               </button>
             </nav>
@@ -254,11 +258,11 @@
               <article class="panel">
                 <div class="card-heading">
                   <div>
-                    <p class="section-kicker">GROUP BASELINE GUARD</p>
-                    <h3>群成员永久基线</h3>
+                    <p class="section-kicker">GROUP EVENT ACTIVATION</p>
+                    <h3>官方机器人群激活</h3>
                   </div>
                   <button class="text-button" data-open-dataset="group_members" type="button">
-                    查看禁领名单 →
+                    查看历史记录 →
                   </button>
                 </div>
                 <dl id="groupSecurityDetails" class="detail-ledger"></dl>
@@ -328,11 +332,11 @@
                 </label>
                 <label class="filter-field">
                   <span>平台实例</span>
-                  <input id="unlockPlatform" name="platform_id" required placeholder="例如 aiocqhttp" />
+                  <input id="unlockPlatform" name="platform_id" required placeholder="例如 qq_official" />
                 </label>
                 <label class="filter-field">
-                  <span>QQ群号</span>
-                  <input id="unlockGroup" name="group_id" inputmode="numeric" required placeholder="例如 910298223" />
+                  <span>群 OpenID</span>
+                  <input id="unlockGroup" name="group_id" required placeholder="例如 group-openid" />
                 </label>
                 <label class="filter-field">
                   <span>指定 QQ 号</span>
@@ -403,7 +407,7 @@
               </label>
               <label class="filter-field" data-filter="group_id">
                 <span>群号</span>
-                <input id="filterGroup" name="group_id" inputmode="numeric" placeholder="QQ 群号" />
+                <input id="filterGroup" name="group_id" placeholder="群 OpenID" />
               </label>
               <label class="filter-field" data-filter="qq_id">
                 <span>QQ</span>

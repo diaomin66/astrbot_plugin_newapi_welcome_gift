@@ -492,7 +492,7 @@ async def test_legacy_database_migrates_attempt_history_and_global_lock(
             )
         }
         assert version is not None
-        assert version["value"] == "5"
+        assert version["value"] == "6"
         assert attempt is not None
         assert attempt["status"] == "granted"
         assert "uq_redemptions_qq_global" in indexes

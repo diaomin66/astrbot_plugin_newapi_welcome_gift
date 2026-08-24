@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import os
+import random
 import time
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from astrbot.api import AstrBotConfig, logger
-from astrbot.api.event import AstrMessageEvent, MessageChain, filter
-from astrbot.api.message_components import At, Plain
+from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, StarTools, register
 from astrbot.api.web import json_response, request
 
@@ -21,20 +23,16 @@ if __package__:
     from .newapi_gift.errors import (
         BackupError,
         ConfigError,
-        GroupBaselineError,
         NewApiError,
     )
     from .newapi_gift.messages import parse_claim_message, render_welcome_parts
-    from .newapi_gift.onebot import (
-        fetch_group_member_snapshot,
-        group_baseline_fingerprint,
-        resolve_onebot_self_id,
-    )
     from .newapi_gift.page_api import GiftPageApi, page_error_payload
-    from .newapi_gift.security import (
-        is_dashboard_session,
-        validate_notice_timestamp,
+    from .newapi_gift.qqofficial import (
+        enable_qqofficial_group_member_intent,
+        install_qqofficial_event_parsers,
+        is_qqofficial_platform,
     )
+    from .newapi_gift.security import is_dashboard_session
     from .newapi_gift.service import GiftService
 else:
     from newapi_gift.backup import BackupManager
@@ -44,30 +42,28 @@ else:
     from newapi_gift.errors import (
         BackupError,
         ConfigError,
-        GroupBaselineError,
         NewApiError,
     )
     from newapi_gift.messages import parse_claim_message, render_welcome_parts
-    from newapi_gift.onebot import (
-        fetch_group_member_snapshot,
-        group_baseline_fingerprint,
-        resolve_onebot_self_id,
-    )
     from newapi_gift.page_api import GiftPageApi, page_error_payload
-    from newapi_gift.security import is_dashboard_session, validate_notice_timestamp
+    from newapi_gift.qqofficial import (
+        enable_qqofficial_group_member_intent,
+        install_qqofficial_event_parsers,
+        is_qqofficial_platform,
+    )
+    from newapi_gift.security import is_dashboard_session
     from newapi_gift.service import GiftService
 
 PLUGIN_NAME = "astrbot_plugin_newapi_welcome_gift"
 PLUGIN_VERSION = "1.2.0"
 SITE_SWITCH_CONFIRMATION = "确认切换"
-GROUP_BASELINE_RETRY_SECONDS = 60
-NOTICE_MAX_CLOCK_SKEW_SECONDS = 300
+GROUP_ACTIVATION_RETRY_SECONDS = 60
 
 
 @register(
     PLUGIN_NAME,
     "Codex",
-    "QQ OneBot v11 New API 新人礼、历史用户基线与安全一次性额度发放。",
+    "QQ 官方机器人 New API 新人礼、OpenID 事件资格与安全一次性额度发放。",
     PLUGIN_VERSION,
 )
 class NewApiWelcomeGiftPlugin(Star):
@@ -92,9 +88,10 @@ class NewApiWelcomeGiftPlugin(Star):
         self.backup_manager: BackupManager | None = None
         self._stop_event = asyncio.Event()
         self._tasks: list[asyncio.Task[Any]] = []
-        self._group_baseline_lock = asyncio.Lock()
-        self._group_baseline_last_attempt = 0.0
         self._group_baseline_error = ""
+        self._official_callback_clients: set[int] = set()
+        self._official_original_callbacks: dict[int, tuple[Any, dict[str, Any]]] = {}
+        self._official_proactive_groups: dict[str, bool] = {}
         self.page_api = GiftPageApi(
             database_provider=lambda: self.database,
             client_provider=lambda: self.client,
@@ -127,6 +124,10 @@ class NewApiWelcomeGiftPlugin(Star):
         if self.config is None:
             logger.error("New API 新人礼配置无效：%s", self.config_error)
             return
+
+        install_qqofficial_event_parsers()
+        self._enable_qqofficial_group_member_intents()
+        self._install_qqofficial_callbacks()
 
         self.client = NewApiClient(
             self.config.base_url,
@@ -167,8 +168,8 @@ class NewApiWelcomeGiftPlugin(Star):
                 name="newapi-gift-maintenance",
             ),
             asyncio.create_task(
-                self._group_baseline_loop(),
-                name="newapi-gift-group-baseline",
+                self._group_activation_loop(),
+                name="newapi-gift-group-activation",
             ),
         ]
 
@@ -179,6 +180,7 @@ class NewApiWelcomeGiftPlugin(Star):
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks.clear()
+        self._restore_qqofficial_callbacks()
         if self.client is not None:
             await self.client.close()
         if self.database is not None:
@@ -189,11 +191,10 @@ class NewApiWelcomeGiftPlugin(Star):
     async def on_platform_loaded(self) -> None:
         if self.database is None or self.config is None:
             return
-        task = asyncio.create_task(
-            self._refresh_group_member_baselines(force=True),
-            name="newapi-gift-platform-baseline-refresh",
-        )
-        self._tasks.append(task)
+        install_qqofficial_event_parsers()
+        self._enable_qqofficial_group_member_intents()
+        self._install_qqofficial_callbacks()
+        await self._sync_official_group_activations()
 
     def _register_page_web_apis(self) -> None:
         context = getattr(self, "_context", None) or getattr(self, "context", None)
@@ -223,7 +224,13 @@ class NewApiWelcomeGiftPlugin(Star):
                 "page/admin-unlock",
                 self.page_admin_unlock,
                 ["POST"],
-                "New API 新人礼管理员解除基线锁并授权",
+                "New API 新人礼管理员解除历史锁并授权",
+            ),
+            (
+                "page/official-groups",
+                self.page_official_groups,
+                ["GET"],
+                "QQ 官方机器人已发现群列表",
             ),
         )
         for endpoint, handler, methods, description in routes:
@@ -304,10 +311,7 @@ class NewApiWelcomeGiftPlugin(Star):
             try:
                 payload = await request.json(default={})
             except TypeError:
-                try:
-                    payload = await request.json()
-                except Exception:
-                    payload = {}
+                payload = await request.json()
             except Exception:
                 payload = {}
             if not isinstance(payload, dict):
@@ -316,29 +320,32 @@ class NewApiWelcomeGiftPlugin(Star):
 
         return await self._page_json(callback)
 
+    async def page_official_groups(self):
+        return await self._page_json(
+            lambda: self.database.list_official_groups()
+            if self.database is not None
+            else []
+        )
+
     @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE)
     async def handle_group_event(self, event: AstrMessageEvent):
-        if event.get_platform_name() != "aiocqhttp":
+        if not is_qqofficial_platform(event.get_platform_name()):
             return
-        raw = getattr(event.message_obj, "raw_message", None)
-        event_group_id = str(
-            _raw_get(raw, "group_id")
-            or event.get_group_id()
-            or ""
-        )
-        if (
-            self.config is not None
-            and event_group_id in self.config.enabled_group_ids
-        ):
-            await self._refresh_group_member_baselines(
+        event_group_id = str(event.get_group_id() or "").strip()
+        if self.config is not None and event_group_id:
+            if not await self._sync_official_group_activations(
                 platform_id=event.get_platform_id(),
-                bot=getattr(event, "bot", None),
-                self_id=event.get_self_id(),
-            )
-        if _raw_get(raw, "post_type") == "notice":
-            await self._handle_notice(event, raw)
-            return
+            ):
+                return
+            if self.database is not None:
+                await self.database.record_official_group_observation(
+                    platform_id=event.get_platform_id(),
+                    group_id=event_group_id,
+                    event_kind="group_message",
+                )
         if self.config is None or self.service is None:
+            return
+        if event_group_id not in self.config.enabled_group_ids:
             return
 
         parsed = parse_claim_message(
@@ -357,7 +364,10 @@ class NewApiWelcomeGiftPlugin(Star):
             return
         outcome = await self.service.handle_claim(
             platform_id=event.get_platform_id(),
-            bot_self_id=str(event.get_self_id()),
+            bot_self_id=self._official_identity_for_client(
+                event.get_platform_id(),
+                getattr(event, "bot", None),
+            ),
             group_id=str(event.get_group_id()),
             qq_id=str(event.get_sender_id()),
             newapi_user_id=int(parsed.user_id),
@@ -409,21 +419,49 @@ class NewApiWelcomeGiftPlugin(Star):
             f"待核对：{stats['uncertain']}",
             f"入群记录：{stats['joins']}",
             (
-                "群成员基线："
-                f"{'已完成' if group_security['ready'] else '已锁定'} / "
+                "群激活状态："
+                f"{'已启用' if group_security['ready'] else '未就绪'} / "
                 f"{group_security['initialized_groups']}/"
-                f"{group_security['configured_groups']} 群 / "
-                f"{group_security['baseline_members']} 名永久禁领成员"
+                f"{group_security['configured_groups']} 群（只记录激活后的入群事件）"
             ),
             (
-                f"群基线错误：{group_security['error']}"
+                f"群状态：{group_security['error']}"
                 if group_security["error"]
-                else "群基线错误：无"
+                else "群状态：无"
             ),
             f"最近备份：{backup_text}",
             f"外部备份：{external_health}",
         ]
         yield event.plain_result("\n".join(lines))
+
+    @gift_admin.command("群列表")
+    async def admin_groups(self, event: AstrMessageEvent):
+        event.stop_event()
+        if not event.is_admin():
+            yield event.plain_result("无权限：仅 AstrBot 管理员可执行。")
+            return
+        if self.database is None:
+            yield event.plain_result("数据库尚未初始化。")
+            return
+        rows = await self.database.list_official_groups()
+        if not rows:
+            yield event.plain_result(
+                "暂未发现官方群。请确认机器人已入群并开启群消息/群成员事件，然后重试。"
+            )
+            return
+        lines = [
+            (
+                f"{index}. 群名={row.get('group_name') or '未提供'} "
+                f"group_openid={row['group_id']} "
+                f"平台={row['platform_id']} "
+                f"{'已激活' if row.get('active') else '未激活'}"
+            )
+            for index, row in enumerate(rows[:50], 1)
+        ]
+        yield event.plain_result(
+            "已发现官方群（将 group_openid 填入 enabled_group_ids）：\n"
+            + "\n".join(lines)
+        )
 
     @gift_admin.command("立即备份")
     async def admin_backup(self, event: AstrMessageEvent):
@@ -523,70 +561,6 @@ class NewApiWelcomeGiftPlugin(Star):
             f"历史 ID 数量：{site.baseline_count}"
         )
 
-    async def _handle_notice(self, event: AstrMessageEvent, raw: Any) -> None:
-        if self.config is None or self.service is None or self.database is None:
-            return
-        if _raw_get(raw, "notice_type") != "group_increase":
-            return
-        group_id = str(_raw_get(raw, "group_id") or "")
-        qq_id = str(_raw_get(raw, "user_id") or "")
-        if (
-            not group_id
-            or not qq_id
-            or group_id not in self.config.enabled_group_ids
-            or qq_id == str(event.get_self_id())
-        ):
-            return
-        joined_at = int(time.time())
-        raw_event_time, notice_time_error = validate_notice_timestamp(
-            _raw_get(raw, "time"),
-            received_at=joined_at,
-            max_skew_seconds=NOTICE_MAX_CLOCK_SKEW_SECONDS,
-        )
-        if notice_time_error:
-            await self.database.record_audit_event(
-                kind="group_join_notice_ignored",
-                qq_id=qq_id,
-                details={
-                    "platform_id": event.get_platform_id(),
-                    "group_id": group_id,
-                    "reason": (
-                        notice_time_error
-                    ),
-                    "received_at": joined_at,
-                    "event_time": raw_event_time,
-                    "max_skew_seconds": NOTICE_MAX_CLOCK_SKEW_SECONDS,
-                },
-                created_at=joined_at,
-            )
-            return
-        should_welcome = await self.service.record_join(
-            platform_id=event.get_platform_id(),
-            bot_self_id=str(event.get_self_id()),
-            group_id=group_id,
-            qq_id=qq_id,
-            joined_at=joined_at,
-        )
-        if not should_welcome:
-            return
-
-        chain = _welcome_chain(
-            self.config,
-            qq_id=qq_id,
-            nickname=qq_id,
-        )
-        try:
-            await event.send(chain)
-        except Exception:
-            logger.exception("发送 New API 新人礼欢迎消息失败。")
-            return
-        await self.database.mark_welcome_sent(
-            platform_id=event.get_platform_id(),
-            group_id=group_id,
-            qq_id=qq_id,
-        )
-        event.stop_event()
-
     async def _maintenance_loop(self) -> None:
         assert self.service is not None
         while not self._stop_event.is_set():
@@ -604,149 +578,54 @@ class NewApiWelcomeGiftPlugin(Star):
             except TimeoutError:
                 continue
 
-    async def _group_baseline_loop(self) -> None:
+    async def _group_activation_loop(self) -> None:
         while not self._stop_event.is_set():
             try:
-                await self._refresh_group_member_baselines()
+                self._install_qqofficial_callbacks()
+                await self._sync_official_group_activations()
             except Exception:
-                logger.exception("群成员历史基线维护任务失败。")
+                logger.exception("QQ 官方机器人群激活状态维护任务失败。")
             try:
                 await asyncio.wait_for(
                     self._stop_event.wait(),
-                    timeout=GROUP_BASELINE_RETRY_SECONDS,
+                    timeout=GROUP_ACTIVATION_RETRY_SECONDS,
                 )
             except TimeoutError:
                 continue
 
-    async def _refresh_group_member_baselines(
+    async def _sync_official_group_activations(
         self,
         *,
         platform_id: str | None = None,
-        bot: Any = None,
-        self_id: str | int | None = None,
-        force: bool = False,
     ) -> bool:
         if self.database is None or self.config is None or self.service is None:
             return False
-        async with self._group_baseline_lock:
-            platforms = self._onebot_platforms()
-            if len(platforms) != 1:
-                self._group_baseline_error = (
-                    "必须且只能启用一个 aiocqhttp 平台实例，"
-                    f"当前发现 {len(platforms)} 个。"
-                )
-                return False
-
-            detected_platform_id, detected_bot = platforms[0]
-            if platform_id and str(platform_id) != detected_platform_id:
-                self._group_baseline_error = "事件平台与唯一 aiocqhttp 实例不一致。"
-                return False
-            platform_id = detected_platform_id
-            bot = bot or detected_bot
-            if bot is None:
-                self._group_baseline_error = "OneBot 客户端尚未就绪。"
-                return False
-
-            try:
-                bot_self_id = await resolve_onebot_self_id(
-                    bot,
-                    expected_self_id=self_id,
-                )
-            except GroupBaselineError as exc:
-                self._group_baseline_error = self.service.safe_error(exc)
-                return False
-            fingerprint = group_baseline_fingerprint(
-                platform_id,
-                bot_self_id,
-                self.config.enabled_group_ids,
+        platforms = self._official_platforms()
+        if len(platforms) != 1:
+            self._group_baseline_error = (
+                "必须且只能连接一个 QQ 官方机器人平台实例，"
+                f"当前发现 {len(platforms)} 个。"
             )
-            if await self.database.is_group_baseline_configuration_active(
-                fingerprint
-            ):
-                self._group_baseline_error = ""
-                return True
+            return False
+        if platform_id and str(platform_id) != platforms[0][0]:
+            self._group_baseline_error = "事件平台与唯一官方机器人实例不一致。"
+            return False
+        await self.service.activate_official_groups(platform_id=platforms[0][0])
+        self._group_baseline_error = ""
+        return True
 
-            now_monotonic = time.monotonic()
-            if (
-                not force
-                and now_monotonic - self._group_baseline_last_attempt
-                < GROUP_BASELINE_RETRY_SECONDS
-            ):
-                return False
-            self._group_baseline_last_attempt = now_monotonic
-
-            metadata = await self.database.get_active_group_baseline_metadata()
-            previous_groups = {
-                str(group_id)
-                for group_id in metadata.get("group_ids") or []
-            }
-            same_identity = (
-                str(metadata.get("platform_id") or "") == platform_id
-                and str(metadata.get("bot_self_id") or "") == bot_self_id
-            )
-            groups_to_refresh: set[str] = set()
-            for group_id in self.config.enabled_group_ids:
-                if (
-                    not same_identity
-                    or group_id not in previous_groups
-                    or await self.database.get_group_baseline(
-                        platform_id=platform_id,
-                        group_id=group_id,
-                    )
-                    is None
-                ):
-                    groups_to_refresh.add(group_id)
-
-            snapshots: dict[str, tuple[str, ...]] = {}
-            try:
-                for group_id in sorted(
-                    groups_to_refresh,
-                    key=int,
-                ):
-                    snapshot = await fetch_group_member_snapshot(
-                        bot,
-                        group_id=group_id,
-                        self_id=bot_self_id,
-                    )
-                    snapshots[group_id] = snapshot.member_qq_ids
-                states = (
-                    await self.service.activate_group_baseline_configuration(
-                        fingerprint=fingerprint,
-                        platform_id=platform_id,
-                        bot_self_id=bot_self_id,
-                        enabled_group_ids=self.config.enabled_group_ids,
-                        snapshots=snapshots,
-                    )
-                )
-            except (GroupBaselineError, ValueError) as exc:
-                safe_error = self.service.safe_error(exc)
-                self._group_baseline_error = safe_error
-                logger.warning(
-                    "群成员历史基线未完成，领取保持全局锁定：%s",
-                    safe_error,
-                )
-                return False
-
-            self._group_baseline_error = ""
-            logger.info(
-                "群成员历史基线已整批提交：%d 个群，%d 条成员记录。",
-                len(states),
-                sum(state.member_count for state in states),
-            )
-            return True
-
-    def _onebot_platforms(self) -> list[tuple[str, Any]]:
+    def _official_platforms(self) -> list[tuple[str, Any, str]]:
         context = getattr(self, "_context", None) or getattr(self, "context", None)
         manager = getattr(context, "platform_manager", None)
         if manager is None:
             return []
         getter = getattr(manager, "get_insts", None)
         instances = getter() if callable(getter) else getattr(manager, "platform_insts", [])
-        result: list[tuple[str, Any]] = []
+        result: list[tuple[str, Any, str]] = []
         for instance in instances or []:
             meta_getter = getattr(instance, "meta", None)
             meta = meta_getter() if callable(meta_getter) else None
-            if str(getattr(meta, "name", "")) != "aiocqhttp":
+            if not is_qqofficial_platform(str(getattr(meta, "name", ""))):
                 continue
             platform_id = str(getattr(meta, "id", "") or "").strip()
             client_getter = getattr(instance, "get_client", None)
@@ -756,8 +635,315 @@ class NewApiWelcomeGiftPlugin(Star):
                 else getattr(instance, "bot", None)
             )
             if platform_id:
-                result.append((platform_id, client))
+                result.append(
+                    (
+                        platform_id,
+                        client,
+                        self._official_identity(platform_id, client, instance),
+                    )
+                )
         return result
+
+    def _install_qqofficial_callbacks(self) -> None:
+        for platform_id, client, _identity in self._official_platforms():
+            if client is None or id(client) in self._official_callback_clients:
+                continue
+            self._official_callback_clients.add(id(client))
+            originals: dict[str, Any] = {}
+            callbacks = {
+                "on_group_add_robot": self._on_qqofficial_group_add_robot,
+                "on_group_del_robot": self._on_qqofficial_group_del_robot,
+                "on_group_msg_receive": self._on_qqofficial_group_msg_receive,
+                "on_group_msg_reject": self._on_qqofficial_group_msg_reject,
+                "on_group_member_add": self._on_qqofficial_group_member_add,
+                "on_group_member_remove": self._on_qqofficial_group_member_remove,
+                "on_group_join_request": self._on_qqofficial_group_join_request,
+            }
+            for method_name, handler in callbacks.items():
+                previous = getattr(client, method_name, None)
+                originals[method_name] = previous
+
+                async def callback(
+                    manage_event: Any,
+                    *,
+                    _previous: Any = previous,
+                    _handler: Any = handler,
+                    _platform_id: str = platform_id,
+                    _client: Any = client,
+                ) -> None:
+                    if callable(_previous):
+                        result = _previous(manage_event)
+                        if inspect.isawaitable(result):
+                            await result
+                    await _handler(
+                        _platform_id,
+                        _client,
+                        manage_event,
+                    )
+
+                setattr(client, method_name, callback)
+            self._official_original_callbacks[id(client)] = (client, originals)
+
+    def _restore_qqofficial_callbacks(self) -> None:
+        for client, originals in self._official_original_callbacks.values():
+            for method_name, previous in originals.items():
+                try:
+                    if previous is None:
+                        delattr(client, method_name)
+                    else:
+                        setattr(client, method_name, previous)
+                except (AttributeError, TypeError):
+                    logger.warning(
+                        "恢复 QQ 官方机器人回调失败：%s",
+                        method_name,
+                    )
+        self._official_original_callbacks.clear()
+        self._official_callback_clients.clear()
+
+    async def _on_qqofficial_group_add_robot(
+        self,
+        platform_id: str,
+        client: Any,
+        manage_event: Any,
+    ) -> None:
+        group_id = _manage_event_value(manage_event, "group_openid")
+        operator_id = _manage_event_value(manage_event, "op_member_openid")
+        await self._record_qqofficial_manage_event(
+            "qqofficial_group_add_robot",
+            platform_id,
+            group_id,
+            operator_id,
+            manage_event,
+        )
+        if self.config and group_id:
+            await self._sync_official_group_activations(platform_id=platform_id)
+
+    async def _on_qqofficial_group_del_robot(
+        self,
+        platform_id: str,
+        _client: Any,
+        manage_event: Any,
+    ) -> None:
+        await self._record_qqofficial_manage_event(
+            "qqofficial_group_del_robot",
+            platform_id,
+            _manage_event_value(manage_event, "group_openid"),
+            _manage_event_value(manage_event, "op_member_openid"),
+            manage_event,
+        )
+
+    async def _on_qqofficial_group_msg_receive(
+        self,
+        platform_id: str,
+        _client: Any,
+        manage_event: Any,
+    ) -> None:
+        group_id = _manage_event_value(manage_event, "group_openid")
+        self._official_proactive_groups[group_id] = True
+        await self._record_qqofficial_manage_event(
+            "qqofficial_group_msg_receive",
+            platform_id,
+            group_id,
+            _manage_event_value(manage_event, "op_member_openid"),
+            manage_event,
+        )
+
+    async def _on_qqofficial_group_msg_reject(
+        self,
+        platform_id: str,
+        _client: Any,
+        manage_event: Any,
+    ) -> None:
+        group_id = _manage_event_value(manage_event, "group_openid")
+        self._official_proactive_groups[group_id] = False
+        await self._record_qqofficial_manage_event(
+            "qqofficial_group_msg_reject",
+            platform_id,
+            group_id,
+            _manage_event_value(manage_event, "op_member_openid"),
+            manage_event,
+        )
+
+    async def _on_qqofficial_group_member_add(
+        self,
+        platform_id: str,
+        client: Any,
+        manage_event: Any,
+    ) -> None:
+        group_id = _manage_event_value(manage_event, "group_openid")
+        qq_id = _manage_event_value(manage_event, "member_openid")
+        timestamp = _official_event_timestamp(manage_event)
+        await self._record_qqofficial_manage_event(
+            "qqofficial_group_member_add",
+            platform_id,
+            group_id,
+            qq_id,
+            manage_event,
+        )
+        if (
+            self.config is None
+            or self.service is None
+            or self.database is None
+            or group_id not in self.config.enabled_group_ids
+            or not qq_id
+            or timestamp is None
+        ):
+            return
+        if len(self._official_platforms()) != 1:
+            return
+        await self.database.ensure_group_activation(
+            platform_id=platform_id,
+            group_id=group_id,
+            activated_at=timestamp,
+        )
+        await self._record_qqofficial_join_and_welcome(
+            platform_id=platform_id,
+            bot=client,
+            group_id=group_id,
+            qq_id=qq_id,
+            joined_at=timestamp,
+            nickname=_manage_event_value(manage_event, "username") or qq_id,
+        )
+
+    async def _on_qqofficial_group_member_remove(
+        self,
+        platform_id: str,
+        _client: Any,
+        manage_event: Any,
+    ) -> None:
+        await self._record_qqofficial_manage_event(
+            "qqofficial_group_member_remove",
+            platform_id,
+            _manage_event_value(manage_event, "group_openid"),
+            _manage_event_value(manage_event, "member_openid"),
+            manage_event,
+        )
+
+    async def _on_qqofficial_group_join_request(
+        self,
+        platform_id: str,
+        _client: Any,
+        manage_event: Any,
+    ) -> None:
+        await self._record_qqofficial_manage_event(
+            "qqofficial_group_join_request",
+            platform_id,
+            _manage_event_value(manage_event, "group_openid"),
+            _manage_event_value(manage_event, "member_openid"),
+            manage_event,
+        )
+
+    async def _record_qqofficial_manage_event(
+        self,
+        kind: str,
+        platform_id: str,
+        group_id: str,
+        operator_id: str,
+        manage_event: Any,
+    ) -> None:
+        if self.database is None:
+            return
+        await self.database.record_official_group_observation(
+            platform_id=platform_id,
+            group_id=group_id,
+            event_kind=kind,
+            group_name=_manage_event_value(manage_event, "group_name"),
+            member_openid=_manage_event_value(manage_event, "member_openid"),
+            observed_at=_official_event_timestamp(manage_event) or int(time.time()),
+        )
+        await self.database.record_audit_event(
+            kind=kind,
+            qq_id=operator_id,
+            details={
+                "platform_id": platform_id,
+                "group_openid": group_id,
+                "operator_member_openid": operator_id,
+                "member_openid": _manage_event_value(manage_event, "member_openid"),
+                "user_openid": _manage_event_value(manage_event, "user_openid"),
+                "join_request_id": _manage_event_value(
+                    manage_event,
+                    "join_request_id",
+                ),
+                "username": _manage_event_value(manage_event, "username"),
+                "event_id": str(getattr(manage_event, "event_id", "") or ""),
+                "timestamp": str(getattr(manage_event, "timestamp", "") or ""),
+            },
+            created_at=int(time.time()),
+        )
+
+    def _official_identity(
+        self,
+        platform_id: str,
+        bot: Any = None,
+        instance: Any = None,
+    ) -> str:
+        for owner in (instance, bot):
+            for attr in ("appid", "app_id", "bot_id"):
+                value = str(getattr(owner, attr, "") or "").strip()
+                if value:
+                    return value
+            config = getattr(owner, "config", None) or getattr(owner, "platform_config", None)
+            if isinstance(config, Mapping):
+                for key in ("appid", "app_id", "id"):
+                    value = str(config.get(key) or "").strip()
+                    if value:
+                        return value
+        return f"qq_official:{str(platform_id).strip()}"
+
+    def _official_identity_for_client(self, platform_id: str, client: Any) -> str:
+        for candidate_platform_id, candidate_client, identity in self._official_platforms():
+            if (
+                candidate_platform_id == str(platform_id)
+                and candidate_client is client
+            ):
+                return identity
+        return self._official_identity(platform_id, client)
+
+    def _enable_qqofficial_group_member_intents(self) -> None:
+        for _platform_id, client, _identity in self._official_platforms():
+            enable_qqofficial_group_member_intent(client)
+
+    async def _record_qqofficial_join_and_welcome(
+        self,
+        *,
+        platform_id: str,
+        bot: Any,
+        group_id: str,
+        qq_id: str,
+        joined_at: int,
+        nickname: str,
+    ) -> None:
+        assert self.service is not None
+        assert self.database is not None
+        should_welcome = await self.service.record_join(
+            platform_id=platform_id,
+            bot_self_id=self._official_identity_for_client(platform_id, bot),
+            group_id=group_id,
+            qq_id=qq_id,
+            joined_at=joined_at,
+        )
+        if not should_welcome or self.config is None:
+            return
+        welcome_text = _welcome_text(
+            self.config,
+            qq_id=qq_id,
+            nickname=nickname,
+        )
+        try:
+            await _send_qqofficial_group_text(
+                bot,
+                group_openid=group_id,
+                content=welcome_text,
+                claim_keyword=self.config.claim_keyword,
+            )
+        except Exception:
+            logger.exception("发送 New API 新人礼欢迎消息失败。")
+            return
+        await self.database.mark_welcome_sent(
+            platform_id=platform_id,
+            group_id=group_id,
+            qq_id=qq_id,
+        )
 
     async def _group_security_status(self) -> dict[str, Any]:
         configured_groups = len(self.config.enabled_group_ids) if self.config else 0
@@ -769,41 +955,29 @@ class NewApiWelcomeGiftPlugin(Star):
                 "baseline_members": 0,
                 "error": self.config_error or "数据库尚未初始化。",
             }
-        platforms = self._onebot_platforms()
-        fingerprint = ""
-        bot_self_id = ""
-        if len(platforms) == 1 and platforms[0][1] is not None:
-            try:
-                bot_self_id = await resolve_onebot_self_id(platforms[0][1])
-                fingerprint = group_baseline_fingerprint(
-                    platforms[0][0],
-                    bot_self_id,
-                    self.config.enabled_group_ids,
-                )
-            except GroupBaselineError as exc:
-                self._group_baseline_error = str(exc)
-        stats = await self.database.group_baseline_stats()
+        platforms = self._official_platforms()
+        stats = await self.database.group_activation_stats(
+            platform_id=platforms[0][0] if len(platforms) == 1 else None,
+        )
         return {
-            "ready": await self.database.is_group_baseline_configuration_active(
-                fingerprint
-            ),
+            "ready": bool(platforms) and stats["active"] >= configured_groups,
             "configured_groups": configured_groups,
-            "initialized_groups": stats["groups"],
-            "baseline_members": stats["unique_members"],
-            "member_rows": stats["member_rows"],
+            "initialized_groups": stats["active"],
+            "baseline_members": 0,
+            "member_rows": 0,
             "error": self._group_baseline_error,
             "platform_id": platforms[0][0] if len(platforms) == 1 else "",
-            "bot_self_id": bot_self_id,
-            "fingerprint": fingerprint,
+            "bot_self_id": platforms[0][2] if len(platforms) == 1 else "",
+            "fingerprint": "event-time-activation",
         }
 
 
-def _welcome_chain(
+def _welcome_text(
     config: GiftConfig,
     *,
     qq_id: str,
     nickname: str,
-) -> MessageChain:
+) -> str:
     parts = render_welcome_parts(
         config.welcome_template,
         values={
@@ -813,28 +987,101 @@ def _welcome_chain(
             "site_url": config.base_url,
         },
     )
-    components = []
+    text_parts: list[str] = []
     for kind, text in parts:
         if kind == "at":
-            components.append(At(qq=qq_id, name=nickname))
+            text_parts.append(f"<@{qq_id}>")
         elif text:
-            components.append(Plain(text))
-    return MessageChain(components)
+            text_parts.append(text)
+    return "".join(text_parts)
 
 
-def _raw_get(raw: Any, key: str) -> Any:
-    if raw is None:
-        return None
-    getter = getattr(raw, "get", None)
-    if callable(getter):
-        try:
-            return getter(key)
-        except TypeError:
-            pass
+def _official_member_name(raw: Any) -> str:
+    author = getattr(raw, "author", None)
+    return str(
+        getattr(author, "username", None)
+        or getattr(author, "nick", None)
+        or getattr(author, "member_openid", None)
+        or ""
+    ).strip()
+
+
+def _manage_event_value(event: Any, key: str) -> str:
+    return str(getattr(event, key, None) or "").strip()
+
+
+def _official_event_timestamp(event: Any) -> int | None:
+    raw = getattr(event, "timestamp", 0) or 0
     try:
-        return raw[key]
-    except (KeyError, TypeError):
-        return getattr(raw, key, None)
+        timestamp = int(raw)
+    except (TypeError, ValueError):
+        try:
+            timestamp = int(
+                datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+                .astimezone(UTC)
+                .timestamp()
+            )
+        except (TypeError, ValueError, OverflowError):
+            return None
+    if timestamp <= 0 or timestamp > int(time.time()) + 300:
+        return None
+    return timestamp
+
+
+async def _send_qqofficial_group_text(
+    bot: Any,
+    *,
+    group_openid: str,
+    content: str,
+    event_id: str = "",
+    claim_keyword: str = "",
+) -> None:
+    api = getattr(bot, "api", None)
+    post_group_message = getattr(api, "post_group_message", None)
+    if callable(post_group_message):
+        payload: dict[str, Any] = {
+            "group_openid": group_openid,
+            "msg_type": 2 if claim_keyword else 0,
+            "msg_seq": random.randint(1, 10_000),
+        }
+        if claim_keyword:
+            payload["markdown"] = {"content": content}
+            payload["keyboard"] = {
+                "content": {
+                    "rows": [
+                        {
+                            "buttons": [
+                                {
+                                    "id": "newapi_gift_claim",
+                                    "render_data": {
+                                        "label": "领取新人礼",
+                                        "visited_label": "请输入数字 ID",
+                                        "style": 1,
+                                    },
+                                    "action": {
+                                        "type": 2,
+                                        "permission": {
+                                            "type": 2,
+                                            "specify_role_ids": [],
+                                            "specify_user_ids": [],
+                                        },
+                                        "click_limit": 0,
+                                        "data": f"{claim_keyword} ",
+                                        "at_bot_show_channel_list": False,
+                                    },
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        else:
+            payload["content"] = content
+        if event_id:
+            payload["event_id"] = event_id
+        await post_group_message(**payload)
+        return
+    raise RuntimeError("QQ 官方机器人客户端不支持群消息发送。")
 
 
 def _as_int(value: Any, default: int) -> int:

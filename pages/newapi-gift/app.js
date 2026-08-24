@@ -68,10 +68,27 @@ const DATASETS = {
       ["claimed_newapi_user_id", "New API ID", "mono"],
     ],
   },
+  official_groups: {
+    title: "官方机器人群发现",
+    kicker: "QQ OFFICIAL GROUP DISCOVERY",
+    description: "通过官方机器人真实群事件发现群 OpenID；选中的群只从激活时间之后计算新人资格。",
+    filters: ["platform_id", "group_id", "date"],
+    columns: [
+      ["group_id", "群 OpenID", "mono"],
+      ["group_name", "群名称", "text"],
+      ["platform_id", "平台实例", "mono"],
+      ["active", "当前激活", "boolean-status"],
+      ["activated_at", "激活时间", "date"],
+      ["first_seen_at", "首次发现", "date"],
+      ["last_seen_at", "最近事件", "date"],
+      ["last_event_kind", "最近事件类型", "text"],
+      ["last_member_openid", "最近成员 OpenID", "mono"],
+    ],
+  },
   group_baselines: {
     title: "群基线状态",
     kicker: "GROUP BASELINE CONTROL",
-    description: "查看每个群的快照完成时间、人数、永久禁领记录以及是否属于当前启用配置。",
+    description: "兼容查看旧版本群基线记录；当前官方机器人版本不再调用群成员列表接口。",
     filters: ["platform_id", "group_id", "date"],
     columns: [
       ["active_configuration", "当前配置", "boolean-status"],
@@ -86,7 +103,7 @@ const DATASETS = {
   group_members: {
     title: "初始群成员",
     kicker: "PERMANENT QQ DENYLIST",
-    description: "插件配置群后抓取的所有原群成员；这些 QQ 在插件全局永久不可领取。",
+    description: "兼容查看旧版本群成员基线；当前版本只从 GROUP_MEMBER_ADD 事件建立新人资格。",
     filters: ["platform_id", "group_id", "qq_id", "date"],
     columns: [
       ["eligibility_state", "资格", "status"],
@@ -277,7 +294,7 @@ const STATUS_LABELS = {
   failed: "失败",
   ready: "已就绪",
   locked: "已锁定",
-  group_baseline_locked: "群基线未完成",
+  group_activation_pending: "群激活未完成",
   configuration_error: "配置错误",
   database_unavailable: "数据库不可用",
 };
@@ -669,10 +686,10 @@ function renderMetrics(overview) {
       color: "var(--cyan)",
     },
     {
-      label: "初始群成员",
-      value: formatNumber(groupSecurity.unique_members),
-      note: `${formatNumber(groupSecurity.member_rows)} 条跨群永久禁领记录`,
-      color: "var(--danger)",
+      label: "已发现官方群",
+      value: formatNumber(groupSecurity.activation_total),
+      note: `${formatNumber(groupSecurity.configured_groups)} 个群在激活后记录事件`,
+      color: "var(--cyan)",
     },
     {
       label: "基线解锁",
@@ -681,7 +698,7 @@ function renderMetrics(overview) {
       color: "var(--amber)",
     },
     {
-      label: "群基线完成",
+      label: "群激活完成",
       value: `${formatNumber(groupSecurity.initialized_groups)} / ${formatNumber(groupSecurity.configured_groups)}`,
       note: groupSecurity.ready
         ? "全部白名单群已激活"
@@ -1018,9 +1035,9 @@ function renderHealth() {
     {
       icon: "GM",
       title: "群成员基线",
-      state: groupSecurity.ready ? "已激活" : "全局锁定",
+      state: groupSecurity.ready ? "已激活" : "等待群激活",
       tone: groupSecurity.ready ? "" : "error",
-      detail: `${formatNumber(groupSecurity.initialized_groups)} / ${formatNumber(groupSecurity.configured_groups)} 个群 · ${formatNumber(groupSecurity.unique_members)} 名永久禁领`,
+      detail: `${formatNumber(groupSecurity.initialized_groups)} / ${formatNumber(groupSecurity.configured_groups)} 个群 · 仅记录激活后的入群事件`,
     },
     {
       icon: "LK",
@@ -1126,14 +1143,14 @@ function renderHealth() {
   renderLedger(elements.groupSecurityDetails, [
     ["当前配置已激活", formatBoolean(groupSecurity.ready, "是", "否")],
     ["平台实例", groupSecurity.platform_id || "—"],
-    ["机器人 QQ", groupSecurity.bot_self_id || "—"],
-    ["群配置指纹", groupSecurity.fingerprint || "—"],
+    ["机器人 AppID", groupSecurity.bot_self_id || "—"],
+    ["群激活策略", groupSecurity.fingerprint || "—"],
     ["配置群数", formatNumber(groupSecurity.configured_groups)],
     ["完成群数", formatNumber(groupSecurity.initialized_groups)],
     ["缺失群", (groupSecurity.missing_groups || []).join("、") || "无"],
-    ["最近群基线错误", groupSecurity.error || "无"],
-    ["永久禁领记录", formatNumber(groupSecurity.member_rows)],
-    ["永久禁领唯一 QQ", formatNumber(groupSecurity.unique_members)],
+    ["最近群状态", groupSecurity.error || "无"],
+    ["已发现群总数", formatNumber(groupSecurity.activation_total)],
+    ["已停用群数", formatNumber(groupSecurity.activation_inactive)],
     ["重复成功 QQ", formatNumber(invariants.duplicate_granted_qq)],
     ["重复成功站点+ID", formatNumber(invariants.duplicate_granted_newapi_id)],
     ["初始成员成功发放", formatNumber(invariants.baseline_member_grants)],

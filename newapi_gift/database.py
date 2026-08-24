@@ -15,7 +15,7 @@ import aiosqlite
 from .errors import ClaimConflictError, SafetyLedgerError
 from .safety_ledger import PermanentLockLedger
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +120,34 @@ CREATE TABLE IF NOT EXISTS group_baseline_members (
         REFERENCES group_baselines(platform_id, group_id)
         ON DELETE RESTRICT
 );
+
+CREATE TABLE IF NOT EXISTS group_activations (
+    platform_id TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    activated_at INTEGER NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    discovered_at INTEGER NOT NULL,
+    last_event_at INTEGER,
+    group_name TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (platform_id, group_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_group_activations_active
+    ON group_activations(platform_id, active, activated_at);
+
+CREATE TABLE IF NOT EXISTS official_groups (
+    platform_id TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    group_name TEXT NOT NULL DEFAULT '',
+    first_seen_at INTEGER NOT NULL,
+    last_seen_at INTEGER NOT NULL,
+    last_event_kind TEXT NOT NULL DEFAULT '',
+    last_member_openid TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (platform_id, group_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_official_groups_last_seen
+    ON official_groups(last_seen_at DESC);
 
 CREATE TABLE IF NOT EXISTS join_events (
     platform_id TEXT NOT NULL,
@@ -926,6 +954,20 @@ class GiftDatabase:
                     [_group_baseline_from_row(row) async for row in reusable_cursor]
                 )
 
+            await connection.executemany(
+                """
+                INSERT INTO group_activations(
+                    platform_id, group_id, activated_at, active, discovered_at
+                ) VALUES (?, ?, ?, 1, ?)
+                ON CONFLICT(platform_id, group_id) DO UPDATE SET
+                    active = 1
+                """,
+                [
+                    (platform_id, group_id, now, now)
+                    for group_id in normalized_groups
+                ],
+            )
+
             await connection.execute(
                 """
                 INSERT INTO meta(key, value)
@@ -1135,8 +1177,8 @@ class GiftDatabase:
         remove_user = normalized_kind in {"newapi_user", "both"}
         platform_id = str(platform_id or "").strip()
         group_id = str(group_id or "").strip()
-        if not platform_id or not group_id.isdigit() or int(group_id) <= 0:
-            raise ValueError("平台实例或群号无效。")
+        if not platform_id or not group_id or len(group_id) > 128:
+            raise ValueError("平台实例或群 OpenID 无效。")
         qq_id = _normalize_qq_id(qq_id)
         normalized_operator = str(operator or "").strip()[:120]
         normalized_reason = str(reason or "").strip()[:500]
@@ -1394,6 +1436,183 @@ class GiftDatabase:
             "eligible_until": eligible_until,
         }
 
+    async def sync_group_activations(
+        self,
+        *,
+        platform_id: str,
+        group_ids: Iterable[str],
+        activated_at: int | None = None,
+    ) -> dict[str, int]:
+        """同步配置群的激活状态；不读取群成员列表，激活时间决定资格起点。"""
+        normalized_platform = str(platform_id or "").strip()
+        normalized_groups = {
+            str(group_id or "").strip()
+            for group_id in group_ids
+            if str(group_id or "").strip()
+        }
+        if not normalized_platform or not normalized_groups:
+            return {"activated": 0, "deactivated": 0}
+        now = int(activated_at or time.time())
+        activated = 0
+        deactivated = 0
+        async with self._write_transaction() as connection:
+            for group_id in sorted(normalized_groups):
+                row = await _fetchone(
+                    connection,
+                    """
+                    SELECT active FROM group_activations
+                    WHERE platform_id = ? AND group_id = ?
+                    """,
+                    (normalized_platform, group_id),
+                )
+                if row is None:
+                    await connection.execute(
+                        """
+                        INSERT INTO group_activations(
+                            platform_id, group_id, activated_at, active, discovered_at
+                        ) VALUES (?, ?, ?, 1, ?)
+                        """,
+                        (normalized_platform, group_id, now, now),
+                    )
+                    activated += 1
+                elif not bool(row["active"]):
+                    await connection.execute(
+                        """
+                        UPDATE group_activations
+                        SET activated_at = ?, active = 1, discovered_at = ?
+                        WHERE platform_id = ? AND group_id = ?
+                        """,
+                        (now, now, normalized_platform, group_id),
+                    )
+                    activated += 1
+            placeholders = ",".join("?" for _ in normalized_groups)
+            cursor = await connection.execute(
+                f"""
+                UPDATE group_activations
+                SET active = 0
+                WHERE platform_id = ?
+                  AND group_id NOT IN ({placeholders})
+                  AND active = 1
+                """,
+                (normalized_platform, *sorted(normalized_groups)),
+            )
+            deactivated = int(cursor.rowcount or 0)
+            await _insert_audit(
+                connection,
+                kind="group_activation_sync",
+                details={
+                    "platform_id": normalized_platform,
+                    "groups": sorted(normalized_groups),
+                    "activated": activated,
+                    "deactivated": deactivated,
+                },
+                created_at=now,
+            )
+        return {"activated": activated, "deactivated": deactivated}
+
+    async def ensure_group_activation(
+        self,
+        *,
+        platform_id: str,
+        group_id: str,
+        activated_at: int | None = None,
+    ) -> None:
+        platform_id = str(platform_id or "").strip()
+        group_id = str(group_id or "").strip()
+        if not platform_id or not group_id:
+            return
+        now = int(activated_at or time.time())
+        async with self._write_transaction() as connection:
+            await connection.execute(
+                """
+                INSERT INTO group_activations(
+                    platform_id, group_id, activated_at, active, discovered_at
+                ) VALUES (?, ?, ?, 1, ?)
+                ON CONFLICT(platform_id, group_id) DO UPDATE SET
+                    active = 1
+                """,
+                (platform_id, group_id, now, now),
+            )
+
+    async def record_official_group_observation(
+        self,
+        *,
+        platform_id: str,
+        group_id: str,
+        event_kind: str,
+        group_name: str = "",
+        member_openid: str = "",
+        observed_at: int | None = None,
+    ) -> None:
+        platform_id = str(platform_id or "").strip()
+        group_id = str(group_id or "").strip()
+        if not platform_id or not group_id:
+            return
+        now = int(observed_at or time.time())
+        async with self._write_transaction() as connection:
+            await connection.execute(
+                """
+                INSERT INTO official_groups(
+                    platform_id, group_id, group_name, first_seen_at,
+                    last_seen_at, last_event_kind, last_member_openid
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(platform_id, group_id) DO UPDATE SET
+                    group_name = CASE
+                        WHEN excluded.group_name <> '' THEN excluded.group_name
+                        ELSE official_groups.group_name
+                    END,
+                    last_seen_at = excluded.last_seen_at,
+                    last_event_kind = excluded.last_event_kind,
+                    last_member_openid = excluded.last_member_openid
+                """,
+                (
+                    platform_id,
+                    group_id,
+                    str(group_name or "")[:200],
+                    now,
+                    now,
+                    str(event_kind or "")[:80],
+                    str(member_openid or "")[:128],
+                ),
+            )
+
+    async def list_official_groups(self) -> list[dict[str, Any]]:
+        cursor = await self.connection.execute(
+            """
+            SELECT g.*, COALESCE(a.active, 0) AS active,
+                   a.activated_at
+            FROM official_groups g
+            LEFT JOIN group_activations a
+              ON a.platform_id = g.platform_id AND a.group_id = g.group_id
+            ORDER BY g.last_seen_at DESC, g.group_id
+            """
+        )
+        return [dict(row) async for row in cursor]
+
+    async def group_activation_stats(
+        self,
+        *,
+        platform_id: str | None = None,
+    ) -> dict[str, int]:
+        where = "WHERE platform_id = ?" if platform_id else ""
+        parameters = (str(platform_id),) if platform_id else ()
+        row = await _fetchone(
+            self.connection,
+            f"""
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN active = 1 THEN 1 ELSE 0 END) AS active,
+                   SUM(CASE WHEN active = 0 THEN 1 ELSE 0 END) AS inactive
+            FROM group_activations
+            {where}
+            """,
+            parameters,
+        )
+        return {
+            "total": int(row["total"] or 0) if row else 0,
+            "active": int(row["active"] or 0) if row else 0,
+            "inactive": int(row["inactive"] or 0) if row else 0,
+        }
+
     async def record_join(
         self,
         *,
@@ -1405,15 +1624,15 @@ class GiftDatabase:
     ) -> bool:
         qq_id = _normalize_qq_id(qq_id)
         async with self._write_transaction() as connection:
-            group_baseline = await _fetchone(
+            activation = await _fetchone(
                 connection,
                 """
-                SELECT initialized_at FROM group_baselines
+                SELECT activated_at, active FROM group_activations
                 WHERE platform_id = ? AND group_id = ?
                 """,
                 (platform_id, group_id),
             )
-            if group_baseline is None:
+            if activation is None or not bool(activation["active"]):
                 await _insert_audit(
                     connection,
                     kind="group_join_ignored",
@@ -1421,12 +1640,12 @@ class GiftDatabase:
                     details={
                         "platform_id": platform_id,
                         "group_id": group_id,
-                        "reason": "group_baseline_missing",
+                        "reason": "group_not_activated",
                     },
                     created_at=int(joined_at),
                 )
                 return False
-            if int(joined_at) <= int(group_baseline["initialized_at"]):
+            if int(joined_at) < int(activation["activated_at"]):
                 await _insert_audit(
                     connection,
                     kind="group_join_ignored",
@@ -1434,13 +1653,13 @@ class GiftDatabase:
                     details={
                         "platform_id": platform_id,
                         "group_id": group_id,
-                        "reason": "not_after_baseline",
+                        "reason": "before_group_activation",
                     },
                     created_at=int(joined_at),
                 )
                 return False
 
-            baseline_member = await _fetchone(
+            legacy_baseline_member = await _fetchone(
                 connection,
                 """
                 SELECT 1 FROM group_baseline_members
@@ -1453,7 +1672,7 @@ class GiftDatabase:
                 """,
                 (qq_id,),
             )
-            if baseline_member is not None:
+            if legacy_baseline_member is not None:
                 await _insert_audit(
                     connection,
                     kind="group_join_ignored",
@@ -1461,7 +1680,7 @@ class GiftDatabase:
                     details={
                         "platform_id": platform_id,
                         "group_id": group_id,
-                        "reason": "permanent_baseline_member",
+                        "reason": "legacy_baseline_member",
                     },
                     created_at=int(joined_at),
                 )
@@ -1553,25 +1772,11 @@ class GiftDatabase:
             WHERE platform_id = ? AND group_id = ? AND qq_id = ?
               AND eligible_until >= ?
               AND EXISTS (
-                  SELECT 1 FROM group_baselines gb
-                  WHERE gb.platform_id = join_events.platform_id
-                    AND gb.group_id = join_events.group_id
-                    AND (
-                        join_events.joined_at > gb.initialized_at
-                        OR EXISTS (
-                            SELECT 1 FROM baseline_exemptions e
-                            WHERE e.qq_id = join_events.qq_id
-                              AND e.kind IN ('group_member', 'newapi_user')
-                        )
-                    )
-              )
-              AND NOT EXISTS (
-                  SELECT 1 FROM group_baseline_members gbm
-                  WHERE gbm.qq_id = join_events.qq_id
-                    AND NOT EXISTS (
-                        SELECT 1 FROM baseline_exemptions e
-                        WHERE e.kind = 'group_member' AND e.qq_id = gbm.qq_id
-                    )
+                  SELECT 1 FROM group_activations ga
+                  WHERE ga.platform_id = join_events.platform_id
+                    AND ga.group_id = join_events.group_id
+                    AND ga.active = 1
+                    AND join_events.joined_at >= ga.activated_at
               )
             """,
             (platform_id, group_id, qq_id, current),
@@ -1637,54 +1842,33 @@ class GiftDatabase:
             if active_site is None or str(active_site["site_key"]) != site_key:
                 raise ClaimConflictError("当前站点状态已变化，领取已安全终止。")
             base_url = str(active_site["base_url"])
-            active_group_baseline = await _fetchone(
-                connection,
-                """
-                SELECT value FROM meta
-                WHERE key = 'active_group_baseline_fingerprint'
-                """,
-            )
-            if (
-                not group_baseline_fingerprint
-                or active_group_baseline is None
-                or str(active_group_baseline["value"])
-                != group_baseline_fingerprint
-            ):
-                raise ClaimConflictError("群成员基线状态已变化，领取已安全终止。")
-            baseline_member = await _fetchone(
-                connection,
-                """
-                SELECT 1 FROM group_baseline_members
-                WHERE qq_id = ?
-                  AND NOT EXISTS (
-                      SELECT 1 FROM baseline_exemptions e
-                      WHERE e.kind = 'group_member' AND e.qq_id = group_baseline_members.qq_id
-                  )
-                LIMIT 1
-                """,
-                (qq_id,),
-            )
-            if baseline_member is not None:
-                raise ClaimConflictError("该 QQ 属于安装时群成员，不能领取。")
+            if group_baseline_fingerprint:
+                active_group_baseline = await _fetchone(
+                    connection,
+                    """
+                    SELECT value FROM meta
+                    WHERE key = 'active_group_baseline_fingerprint'
+                    """,
+                )
+                if (
+                    active_group_baseline is None
+                    or str(active_group_baseline["value"])
+                    != group_baseline_fingerprint
+                ):
+                    raise ClaimConflictError("群成员基线状态已变化，领取已安全终止。")
             valid_join = await _fetchone(
                 connection,
                 """
                 SELECT 1
                 FROM join_events j
-                JOIN group_baselines gb
-                  ON gb.platform_id = j.platform_id
-                 AND gb.group_id = j.group_id
+                JOIN group_activations ga
+                  ON ga.platform_id = j.platform_id
+                 AND ga.group_id = j.group_id
                 WHERE j.platform_id = ?
                   AND j.group_id = ?
                   AND j.qq_id = ?
-                  AND (
-                      j.joined_at > gb.initialized_at
-                      OR EXISTS (
-                          SELECT 1 FROM baseline_exemptions e
-                          WHERE e.qq_id = j.qq_id
-                            AND e.kind IN ('group_member', 'newapi_user')
-                      )
-                  )
+                  AND ga.active = 1
+                  AND j.joined_at >= ga.activated_at
                   AND j.eligible_until >= ?
                 LIMIT 1
                 """,
@@ -2615,6 +2799,7 @@ class GiftDatabase:
             "backups": self._dashboard_backups_query,
             "sites": self._dashboard_sites_query,
             "baseline_exemptions": self._dashboard_baseline_exemptions_query,
+            "official_groups": self._dashboard_official_groups_query,
         }
         builder = builders.get(dataset)
         if builder is None:
@@ -2900,6 +3085,48 @@ class GiftDatabase:
         """
         return (
             f"{columns} {from_sql} {clause} ORDER BY e.created_at DESC, e.id DESC",
+            f"SELECT COUNT(*) {from_sql} {clause}",
+            parameters,
+        )
+
+    @staticmethod
+    def _dashboard_official_groups_query(
+        filters: dict[str, Any],
+        now: int,
+    ) -> tuple[str, str, list[Any]]:
+        del now
+        where: list[str] = []
+        parameters: list[Any] = []
+        _append_exact_filter(where, parameters, "g.platform_id", filters.get("platform_id"))
+        _append_exact_filter(where, parameters, "g.group_id", filters.get("group_id"))
+        _append_search_filter(
+            where,
+            parameters,
+            filters.get("q"),
+            ["g.platform_id", "g.group_id", "g.group_name", "g.last_event_kind"],
+        )
+        _append_time_filters(
+            where,
+            parameters,
+            "g.last_seen_at",
+            filters.get("start"),
+            filters.get("end"),
+        )
+        clause = _where_clause(where)
+        from_sql = """
+            FROM official_groups g
+            LEFT JOIN group_activations a
+              ON a.platform_id = g.platform_id AND a.group_id = g.group_id
+        """
+        columns = """
+            SELECT g.platform_id, g.group_id, g.group_name,
+                   g.first_seen_at, g.last_seen_at, g.last_event_kind,
+                   g.last_member_openid,
+                   COALESCE(a.active, 0) AS active,
+                   a.activated_at
+        """
+        return (
+            f"{columns} {from_sql} {clause} ORDER BY g.last_seen_at DESC, g.group_id",
             f"SELECT COUNT(*) {from_sql} {clause}",
             parameters,
         )
@@ -3452,10 +3679,9 @@ async def _apply_security_migrations(
             f"""
             SELECT qq_id
             FROM {table}
-            WHERE qq_id = ''
-               OR qq_id GLOB '*[^0-9]*'
-               OR CAST(qq_id AS INTEGER) <= 0
-               OR qq_id != CAST(CAST(qq_id AS INTEGER) AS TEXT)
+            WHERE qq_id IS NULL
+               OR trim(qq_id) = ''
+               OR length(qq_id) > 128
             LIMIT 1
             """,
         )
@@ -3675,12 +3901,16 @@ def _append_exact_filter(
 
 def _normalize_qq_id(value: Any) -> str:
     raw = str(value or "").strip()
-    if not raw.isdigit():
-        raise ValueError("QQ 必须是正整数。")
-    normalized = str(int(raw))
-    if normalized == "0":
-        raise ValueError("QQ 必须是正整数。")
-    return normalized
+    if not raw:
+        raise ValueError("QQ/OpenID 不能为空。")
+    if len(raw) > 128 or any(ord(char) < 32 for char in raw):
+        raise ValueError("QQ/OpenID 格式无效。")
+    if raw.isdigit():
+        normalized = str(int(raw))
+        if normalized == "0":
+            raise ValueError("QQ/OpenID 格式无效。")
+        return normalized
+    return raw
 
 
 def _normalize_newapi_user_id(value: Any) -> int:
